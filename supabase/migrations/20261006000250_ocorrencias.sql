@@ -46,6 +46,12 @@ create index if not exists funcionario_ocorrencia_anexos_ocorrencia_idx on publi
 create index if not exists funcionario_ocorrencia_anexos_criado_por_idx on public.funcionario_ocorrencia_anexos (criado_por);
 comment on table public.funcionario_ocorrencia_anexos is
   '[api:leitura] Anexos (fotos/PDF no Storage, bucket privado funcionarios-documentos) das ocorrências. Só G A M.';
+-- documento = documento assinado da ocorrência; autorizacao = foto da autorização de uma alteração feita depois
+alter table public.funcionario_ocorrencia_anexos add column if not exists tipo text not null default 'documento';
+do $$ begin
+  alter table public.funcionario_ocorrencia_anexos add constraint funcionario_ocorrencia_anexos_tipo_ok
+    check (tipo in ('documento', 'autorizacao'));
+exception when duplicate_object then null; end $$;
 
 -- abono gerado pela suspensão (coluna criada em …0200)
 do $$
@@ -252,16 +258,21 @@ end $$;
 comment on function public.ocorrencia_excluir(uuid) is
   '[api] Exclui a ocorrência (G A M); devolve os caminhos dos anexos para remover do Storage.';
 
-create or replace function public.ocorrencia_adicionar_anexo(p_ocorrencia uuid, p_caminho text, p_nome_arquivo text default null)
+-- v2: p_tipo (documento / autorizacao da alteração); limite de 10 por tipo
+drop function if exists public.ocorrencia_adicionar_anexo(uuid, text, text);
+create or replace function public.ocorrencia_adicionar_anexo(p_ocorrencia uuid, p_caminho text, p_nome_arquivo text default null,
+                                                             p_tipo text default 'documento')
 returns uuid language plpgsql security definer set search_path = public, extensions, pg_temp as $$
 declare o public.funcionario_ocorrencias; v text := nullif(btrim(coalesce(p_caminho, '')), ''); v_existe boolean := true; v_id uuid;
 begin
   o := public.ocorrencia_para_operar(p_ocorrencia);
+  p_tipo := coalesce(p_tipo, 'documento');
+  if p_tipo not in ('documento', 'autorizacao') then raise exception 'Tipo de anexo inválido' using errcode = '22023'; end if;
   if v is null or position(o.empresa_id::text || '/ocorrencias/' || o.id::text || '/' in v) <> 1
      or v !~* ('^' || o.empresa_id::text || '/ocorrencias/' || o.id::text || '/[^/]+\.(jpg|jpeg|png|webp|pdf)$') then
     raise exception 'Anexo inválido' using errcode = '22023';
   end if;
-  if (select count(*) from public.funcionario_ocorrencia_anexos a where a.ocorrencia_id = o.id) >= 10 then
+  if (select count(*) from public.funcionario_ocorrencia_anexos a where a.ocorrencia_id = o.id and a.tipo = p_tipo) >= 10 then
     raise exception 'Limite de 10 anexos por ocorrência' using errcode = '22023';
   end if;
   if exists (select 1 from public.funcionario_ocorrencia_anexos a where a.caminho = v) then
@@ -274,13 +285,13 @@ begin
   if not v_existe then
     raise exception 'Anexo não encontrado no armazenamento' using errcode = 'P0002';
   end if;
-  insert into public.funcionario_ocorrencia_anexos (empresa_id, ocorrencia_id, caminho, nome_arquivo, criado_por)
-  values (o.empresa_id, o.id, v, nullif(btrim(p_nome_arquivo), ''), public.meu_perfil_id())
+  insert into public.funcionario_ocorrencia_anexos (empresa_id, ocorrencia_id, caminho, nome_arquivo, criado_por, tipo)
+  values (o.empresa_id, o.id, v, nullif(btrim(p_nome_arquivo), ''), public.meu_perfil_id(), p_tipo)
   returning id into v_id;
   return v_id;
 end $$;
-comment on function public.ocorrencia_adicionar_anexo(uuid, text, text) is
-  '[api] Registra um anexo já enviado ao Storage (bucket funcionarios-documentos) (G A M).';
+comment on function public.ocorrencia_adicionar_anexo(uuid, text, text, text) is
+  '[api] Registra um anexo já enviado ao Storage (bucket funcionarios-documentos): documento ou autorização da alteração (G A M).';
 
 create or replace function public.ocorrencia_remover_anexo(p_anexo uuid)
 returns text language plpgsql security definer set search_path = public, extensions, pg_temp as $$
@@ -305,7 +316,7 @@ begin
              'descricao', o.descricao, 'dias_suspensao', o.dias_suspensao, 'suspensao_inicio', o.suspensao_inicio,
              'suspensao_fim', o.suspensao_fim, 'criado_por_nome', o.criado_por_nome, 'criado_em', o.criado_em,
              'atualizado_em', o.atualizado_em,
-             'anexos', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'caminho', a.caminho,
+             'anexos', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'caminho', a.caminho, 'tipo', a.tipo,
                                                                      'nome_arquivo', a.nome_arquivo, 'criado_em', a.criado_em)
                                                   order by a.criado_em, a.id)
                                    from public.funcionario_ocorrencia_anexos a where a.ocorrencia_id = o.id), '[]'::jsonb))

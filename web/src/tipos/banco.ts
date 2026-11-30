@@ -651,9 +651,14 @@ export interface ComissaoItem {
 }
 
 // ---------------------------------------- adendo extras / ocorrências / reservas
+/** documento = documento assinado; autorizacao = foto da autorização de uma alteração */
+export type TipoAnexoOcorrencia = 'documento' | 'autorizacao'
+
 export interface AnexoOcorrencia {
   id: Uuid
   caminho: string
+  /** ausente nas respostas antigas = documento */
+  tipo?: TipoAnexoOcorrencia
   nome_arquivo: string | null
   criado_em: InstanteISO
 }
@@ -1519,7 +1524,10 @@ export interface Rpcs {
     retorno: null
   }
   ocorrencia_excluir: { args: { p_ocorrencia: Uuid }; retorno: string[] | null }
-  ocorrencia_adicionar_anexo: { args: { p_ocorrencia: Uuid; p_caminho: string; p_nome_arquivo?: string | null }; retorno: Uuid }
+  ocorrencia_adicionar_anexo: {
+    args: { p_ocorrencia: Uuid; p_caminho: string; p_nome_arquivo?: string | null; p_tipo?: TipoAnexoOcorrencia }
+    retorno: Uuid
+  }
   ocorrencia_remover_anexo: { args: { p_anexo: Uuid }; retorno: string }
   ocorrencias_listar: { args: { p_funcionario: Uuid }; retorno: Ocorrencia[] }
   ocorrencias_contagem: { args: { p_funcionario?: Uuid | null; p_empresa?: Uuid | null }; retorno: ContagemOcorrencias[] }
