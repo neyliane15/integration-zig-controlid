@@ -5,7 +5,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { AlarmClock, Camera, CalendarX, ExternalLink, FileText, ImagePlus, Paperclip, Pencil, Plus, ShieldAlert, Trash2, X } from 'lucide-react'
-import type { AnexoOcorrencia, Ocorrencia, OcorrenciaPonto, TipoOcorrencia } from '@/tipos/banco'
+import type { AnexoOcorrencia, Ocorrencia, OcorrenciaPonto, TipoAnexoOcorrencia, TipoOcorrencia } from '@/tipos/banco'
 import { AreaTexto, Botao, Campo, Carregando, Entrada, EntradaData, ErroCarga, FOCO, Modal, Selecao, Selo, Vazio } from '@/componentes/ui'
 import { useAvisos } from '@/componentes/avisos'
 import { SeletorFuncionario } from '@/componentes/dominio/SeletorFuncionario'
@@ -31,6 +31,8 @@ const LIMITE_PDF = 5 * 1024 * 1024
 /** Arquivo pronto para enviar (imagem já comprimida) com prévia local. */
 export interface ArquivoFila {
   chave: string
+  /** documento assinado ou autorização da alteração (padrão: documento) */
+  tipoAnexo?: TipoAnexoOcorrencia
   blob: Blob
   nome: string
   previa: string | null
@@ -153,14 +155,16 @@ export function ModalOcorrencia({
       tipo === 'suspensao' && data && inicioEfetivo && (inicioEfetivo < data || inicioEfetivo > somarDias(data, 60)) ? 'Início da suspensão inválido' : null,
   }
   const mostrar = (e: string | null) => (tentou ? e : null)
-  const jaTem = ocorrencia?.anexos.length ?? 0
+  // limite de LIMITE_ANEXOS por tipo (documento assinado / autorização da alteração)
+  const jaTem = (t: TipoAnexoOcorrencia) => (ocorrencia?.anexos ?? []).filter((a) => (a.tipo ?? 'documento') === t).length
+  const naFila = (t: TipoAnexoOcorrencia) => fila.filter((f) => (f.tipoAnexo ?? 'documento') === t).length
 
-  const escolher = async (arquivos: File[]) => {
-    if (jaTem + fila.length + arquivos.length > LIMITE_ANEXOS) return avisos.erro(`Limite de ${LIMITE_ANEXOS} anexos por ocorrência`)
+  const escolher = async (arquivos: File[], t: TipoAnexoOcorrencia = 'documento') => {
+    if (jaTem(t) + naFila(t) + arquivos.length > LIMITE_ANEXOS) return avisos.erro(`Limite de ${LIMITE_ANEXOS} anexos por ocorrência`)
     setPreparando(true)
     try {
       const { prontos, erros: problemas } = await prepararArquivos(arquivos)
-      setFila((f) => [...f, ...prontos])
+      setFila((f) => [...f, ...prontos.map((x) => ({ ...x, tipoAnexo: t }))])
       problemas.forEach((p) => avisos.erro(p))
     } finally {
       setPreparando(false)
@@ -199,7 +203,7 @@ export function ModalOcorrencia({
     const restantes: ArquivoFila[] = []
     for (const f of fila) {
       try {
-        await anexar.mutateAsync({ ocorrenciaId, arquivo: f.blob, nomeArquivo: f.nome })
+        await anexar.mutateAsync({ ocorrenciaId, arquivo: f.blob, nomeArquivo: f.nome, tipoAnexo: f.tipoAnexo ?? 'documento' })
         if (f.previa) URL.revokeObjectURL(f.previa)
       } catch (e) {
         restantes.push({ ...f, erro: mensagemDeErro(e) })
@@ -293,35 +297,24 @@ export function ModalOcorrencia({
             Tire uma foto pelo celular ou escolha o arquivo (foto ou PDF). As fotos são reduzidas e comprimidas antes de enviar. Até {LIMITE_ANEXOS} por
             ocorrência.
           </p>
-          <SeletorArquivos aoEscolher={escolher} desabilitado={preparando || jaTem + fila.length >= LIMITE_ANEXOS} />
+          <SeletorArquivos aoEscolher={(a) => escolher(a, 'documento')} desabilitado={preparando || jaTem('documento') + naFila('documento') >= LIMITE_ANEXOS} />
           {preparando && <p className="mt-2 text-xs text-lavanda">Preparando imagem…</p>}
-          {fila.length > 0 && (
-            <ul className="mt-3 flex flex-wrap gap-3" aria-label="Arquivos a enviar">
-              {fila.map((f) => (
-                <li key={f.chave} className="relative">
-                  <div
-                    className={clsx(
-                      'grid size-24 place-items-center overflow-hidden rounded-entrada border bg-entrada',
-                      f.erro ? 'border-perigo/60' : 'border-borda',
-                    )}
-                  >
-                    {f.previa ? <img src={f.previa} alt={`Prévia de ${f.nome}`} className="size-full object-cover" /> : <FileText aria-hidden className="size-8 text-lavanda" />}
-                  </div>
-                  <p className="mt-1 w-24 truncate text-[11px] text-lavanda" title={f.nome}>
-                    {f.nome}
-                  </p>
-                  {f.erro && <p className="w-24 text-[11px] text-perigo">{f.erro}</p>}
-                  <button
-                    type="button"
-                    onClick={() => tirar(f.chave)}
-                    aria-label={`Tirar ${f.nome}`}
-                    className={clsx('absolute -top-2 -right-2 grid size-6 place-items-center rounded-full border border-borda bg-cartao text-lavanda hover:text-creme', FOCO)}
-                  >
-                    <X aria-hidden className="size-3.5" />
-                  </button>
-                </li>
-              ))}
-            </ul>
+          <FilaArquivos fila={fila.filter((f) => (f.tipoAnexo ?? 'documento') === 'documento')} aoTirar={tirar} />
+          {ocorrencia && (
+            <div className="mt-5 border-t border-borda pt-4" data-teste="autorizacao-alteracao">
+              <p className="mb-2 text-sm font-bold text-creme">Autorização da alteração</p>
+              <p className="mb-3 text-xs text-lavanda">
+                Mudou algo na ocorrência? Anexe a foto da autorização assinada. Fica separada do documento original.
+              </p>
+              <SeletorArquivos
+                aoEscolher={(a) => escolher(a, 'autorizacao')}
+                desabilitado={preparando || jaTem('autorizacao') + naFila('autorizacao') >= LIMITE_ANEXOS}
+              />
+              <FilaArquivos fila={fila.filter((f) => f.tipoAnexo === 'autorizacao')} aoTirar={tirar} />
+              {jaTem('autorizacao') > 0 && (
+                <p className="mt-2 text-xs text-lavanda">{jaTem('autorizacao')} autorização(ões) já anexada(s).</p>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -330,16 +323,59 @@ export function ModalOcorrencia({
 }
 
 // ---------------------------------------------------------------- anexos
+function FilaArquivos({ fila, aoTirar }: { fila: ArquivoFila[]; aoTirar(chave: string): void }) {
+  if (!fila.length) return null
+  return (
+    <ul className="mt-3 flex flex-wrap gap-3" aria-label="Arquivos a enviar">
+      {fila.map((f) => (
+        <li key={f.chave} className="relative">
+          <div
+            className={clsx(
+              'grid size-24 place-items-center overflow-hidden rounded-entrada border bg-entrada',
+              f.erro ? 'border-perigo/60' : 'border-borda',
+            )}
+          >
+            {f.previa ? <img src={f.previa} alt={`Prévia de ${f.nome}`} className="size-full object-cover" /> : <FileText aria-hidden className="size-8 text-lavanda" />}
+          </div>
+          <p className="mt-1 w-24 truncate text-[11px] text-lavanda" title={f.nome}>
+            {f.nome}
+          </p>
+          {f.erro && <p className="w-24 text-[11px] text-perigo">{f.erro}</p>}
+          <button
+            type="button"
+            onClick={() => aoTirar(f.chave)}
+            aria-label={`Tirar ${f.nome}`}
+            className={clsx('absolute -top-2 -right-2 grid size-6 place-items-center rounded-full border border-borda bg-cartao text-lavanda hover:text-creme', FOCO)}
+          >
+            <X aria-hidden className="size-3.5" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function MiniaturaAnexo({ anexo, aoAbrir }: { anexo: AnexoOcorrencia; aoAbrir(): void }) {
   const pdf = /\.pdf$/i.test(anexo.caminho)
   const url = useUrlAnexo(pdf ? null : anexo.caminho)
+  const autorizacao = anexo.tipo === 'autorizacao'
   return (
     <button
       type="button"
       onClick={aoAbrir}
-      aria-label={`Ver ${anexo.nome_arquivo ?? 'documento'}`}
-      className={clsx('grid size-16 shrink-0 place-items-center overflow-hidden rounded-entrada border border-borda bg-entrada hover:border-ouro/60', FOCO)}
+      aria-label={`Ver ${autorizacao ? 'autorização da alteração' : (anexo.nome_arquivo ?? 'documento')}`}
+      title={autorizacao ? 'Autorização da alteração' : undefined}
+      className={clsx(
+        'relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-entrada border bg-entrada hover:border-ouro/60',
+        autorizacao ? 'border-info/60' : 'border-borda',
+        FOCO,
+      )}
     >
+      {autorizacao && (
+        <span className="absolute inset-x-0 bottom-0 bg-info/85 py-0.5 text-center text-[9px] font-bold tracking-wide text-cartao uppercase">
+          Autorização
+        </span>
+      )}
       {pdf ? (
         <FileText aria-hidden className="size-6 text-lavanda" />
       ) : url.data ? (
@@ -413,7 +449,8 @@ function ItemOcorrencia({ o, aoEditar }: { o: Ocorrencia; aoEditar(): void }) {
   const [enviando, setEnviando] = useState(false)
 
   const adicionar = async (arquivos: File[]) => {
-    if (o.anexos.length + arquivos.length > LIMITE_ANEXOS) return avisos.erro(`Limite de ${LIMITE_ANEXOS} anexos por ocorrência`)
+    if (o.anexos.filter((a) => (a.tipo ?? 'documento') === 'documento').length + arquivos.length > LIMITE_ANEXOS)
+      return avisos.erro(`Limite de ${LIMITE_ANEXOS} anexos por ocorrência`)
     setEnviando(true)
     try {
       const { prontos, erros } = await prepararArquivos(arquivos)
@@ -491,7 +528,9 @@ function ItemOcorrencia({ o, aoEditar }: { o: Ocorrencia; aoEditar(): void }) {
           <MiniaturaAnexo key={a.id} anexo={a} aoAbrir={() => setVendo(a)} />
         ))}
         {o.anexos.length === 0 && <p className="mr-2 text-xs text-lavanda">Sem documento anexado.</p>}
-        {o.anexos.length < LIMITE_ANEXOS && <SeletorArquivos aoEscolher={adicionar} desabilitado={enviando} compacto />}
+        {o.anexos.filter((a) => (a.tipo ?? 'documento') === 'documento').length < LIMITE_ANEXOS && (
+          <SeletorArquivos aoEscolher={adicionar} desabilitado={enviando} compacto />
+        )}
         {enviando && <span className="text-xs text-lavanda">Enviando…</span>}
       </div>
       <VerAnexo anexo={vendo} aoFechar={() => setVendo(null)} aoRemover={removerAnexo} removendo={remover.isPending} />

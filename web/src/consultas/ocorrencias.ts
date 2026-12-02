@@ -3,7 +3,7 @@
  * `funcionarios-documentos`. Leitura sempre por RPC; Storage: upload → `ocorrencia_adicionar_anexo`; remover → RPC → storage.remove.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { TipoOcorrencia } from '@/tipos/banco'
+import type { TipoAnexoOcorrencia, TipoOcorrencia } from '@/tipos/banco'
 import { chamarRpc, exigir, supabase } from '@/lib/supabase'
 import { chaves, invalidar, invalidarPonto } from '@/lib/consultas'
 import { useEmpresaAtual } from '@/lib/sessao'
@@ -126,14 +126,26 @@ export function useAdicionarAnexo() {
   const qc = useQueryClient()
   const { empresaId } = useEmpresaAtual()
   return useMutation({
-    mutationFn: async (a: { ocorrenciaId: string; arquivo: Blob; nomeArquivo: string | null; empresaId?: string | null }) => {
+    mutationFn: async (a: {
+      ocorrenciaId: string
+      arquivo: Blob
+      nomeArquivo: string | null
+      empresaId?: string | null
+      /** padrão: documento assinado */
+      tipoAnexo?: TipoAnexoOcorrencia
+    }) => {
       const empresa = a.empresaId ?? empresaId
       if (!empresa) throw new Error('Informe a empresa')
       const tipo = a.arquivo.type || 'image/jpeg'
       const caminho = caminhoAnexo(empresa, a.ocorrenciaId, tipo)
       exigir(await supabase.storage.from(BUCKET_DOCUMENTOS).upload(caminho, a.arquivo, { contentType: tipo, upsert: false }))
       try {
-        return await chamarRpc('ocorrencia_adicionar_anexo', { p_ocorrencia: a.ocorrenciaId, p_caminho: caminho, p_nome_arquivo: a.nomeArquivo })
+        return await chamarRpc('ocorrencia_adicionar_anexo', {
+          p_ocorrencia: a.ocorrenciaId,
+          p_caminho: caminho,
+          p_nome_arquivo: a.nomeArquivo,
+          p_tipo: a.tipoAnexo ?? 'documento',
+        })
       } catch (e) {
         await supabase.storage.from(BUCKET_DOCUMENTOS).remove([caminho])
         throw e
