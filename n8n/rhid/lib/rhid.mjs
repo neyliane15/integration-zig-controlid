@@ -434,7 +434,8 @@ export function janelaHorariosRhid(entrada, config) {
 /**
  * Apuração do RHiD de uma pessoa (GET /apuracao_ponto; corpo = string JSON com um objeto por dia) → dias para
  * `ingestao_rhid_horarios`: previsto = horasUteis (0 em folga/feriado), horários de strHorarioContratualSimples
- * ("08:00-13:00\r\n13:30-15:50"), feriado = nome, saldo = saldoBancoCredDeb.
+ * ("08:00-13:00\r\n13:30-15:50"), feriado = nome, saldo = saldoBancoCredDeb (crédito/débito do dia) e
+ * saldo_total = saldoBancoFinalDia (saldo acumulado do banco no fim do dia = "Saldo Total" do RHiD).
  */
 export function diasApuracaoRhid(corpo, cpf, tolerancias) {
   const tol = tolerancias || {}
@@ -472,6 +473,10 @@ export function diasApuracaoRhid(corpo, cpf, tolerancias) {
       folga,
       feriado,
       saldo_minutos: Number.isFinite(Number(d.saldoBancoCredDeb)) ? Math.trunc(Number(d.saldoBancoCredDeb)) : null,
+      saldo_total_minutos:
+        d.saldoBancoFinalDia !== null && d.saldoBancoFinalDia !== undefined && d.saldoBancoFinalDia !== '' && Number.isFinite(Number(d.saldoBancoFinalDia))
+          ? Math.trunc(Number(d.saldoBancoFinalDia))
+          : null,
       tolerancia_extra_minutos: tol.extra || 0,
       tolerancia_falta_minutos: tol.falta || 0,
     })
