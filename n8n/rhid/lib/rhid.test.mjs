@@ -156,7 +156,7 @@ test('ponta a ponta (HTTP): login → pessoas → equipamentos → AFD REP + REP
 
 test('horários: apuração do RHiD (formato real) → previsto, folga, feriado, horários; janela e intervalo', () => {
   const real = JSON.stringify([
-    { date: '2026-11-01T00:00:00', strHorarioContratualSimples: '08:00-13:00\r\n13:30-15:50', horasUteis: 440, folga: false, isHoliday: 0, holiday: null, saldoBancoCredDeb: -326 },
+    { date: '2026-11-01T00:00:00', strHorarioContratualSimples: '08:00-13:00\r\n13:30-15:50', horasUteis: 440, folga: false, isHoliday: 0, holiday: null, saldoBancoCredDeb: -326, saldoBancoFinalDia: -12464 },
     { date: '2026-11-02T00:00:00', strHorarioContratualSimples: '', horasUteis: 0, folga: false, isHoliday: 1, holiday: { name: 'Finados', folga: false }, saldoBancoCredDeb: 622 },
     { date: '2026-11-03T00:00:00', strHorarioContratualSimples: '08:00-13:00\r\n13:30-15:50', horasUteis: 440, folga: true, isHoliday: 0, holiday: null, saldoBancoCredDeb: 0 },
     { dateTimeStr: '20261104', strHorarioContratualSimples: '15:00-17:00\r\n17:30-22:50', horasUteis: 440, folga: false },
@@ -177,6 +177,7 @@ test('horários: apuração do RHiD (formato real) → previsto, folga, feriado,
     ['2026-11-04', 440, false, null, '15:00 17:00 17:30 22:50', null],
   ])
   assert.ok(d.every((x) => x.cpf === '04567891230'))
+  assert.deepEqual(d.map((x) => x.saldo_total_minutos), [-12464, null, null, null], 'saldo total (acumulado do RHiD)')
   assert.throws(() => diasApuracaoRhid('{"error":"Sem permissão"}', 'x'), /Sem permissão/)
   assert.equal(cpfRhid(4567891230), '04567891230')
   assert.equal(cpfRhid(0), null)

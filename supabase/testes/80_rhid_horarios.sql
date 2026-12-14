@@ -137,4 +137,24 @@ select teste.erro('gerente não grava previsto direto',
   $$insert into public.ponto_previsto_externo (funcionario_id, data, empresa_id, previsto_minutos)
     values ('e8000000-0000-4000-8000-000000000302', '2026-11-11', 'e8000000-0000-4000-8000-00000000000a', 1)$$,
   'permission denied');
+
+-- Saldo Total do RHiD (acumulado no fim do dia) passa a ser o saldo do banco de horas
+select teste.como_servico();
+select public.ingestao_rhid_horarios('e8000000-0000-4000-8000-000000000101', $$[
+  {"cpf": 52998224725, "data": "2026-11-11", "previsto_minutos": 440, "horarios": ["08:00","13:00","13:30","15:50"], "folga": false, "saldo_minutos": -39, "saldo_total_minutos": -500},
+  {"cpf": 52998224725, "data": "2026-11-14", "previsto_minutos": 440, "horarios": ["08:00","13:00","13:30","15:50"], "folga": false, "saldo_total_minutos": -1000}]$$);
+select teste.como('rhidh.ger@teste.local');
+create temp table bh_dep on commit drop as
+  select coalesce(sum(saldo_minutos), 0) as depois from public.ponto_dias
+   where funcionario_id = 'e8000000-0000-4000-8000-000000000301' and encerrado and data between '2026-11-15' and '2026-11-16';
+select teste.ok('saldo = Saldo Total do RHiD no último dia (14/11) + dias apurados depois',
+  public.banco_horas_saldo('e8000000-0000-4000-8000-000000000301', '2026-11-16') = -1000 + (select depois from bh_dep)
+  and public.banco_horas_saldo('e8000000-0000-4000-8000-000000000301', '2026-11-12') = -500);
+select public.banco_horas_lancar('e8000000-0000-4000-8000-000000000301', '2026-11-16', 'ajuste', 60, 'teste');
+select teste.ok('lançamento manual soma ao Saldo Total do RHiD; resumo e extrato batem',
+  public.banco_horas_saldo('e8000000-0000-4000-8000-000000000301', '2026-11-16') = -1000 + (select depois from bh_dep) + 60
+  and (select saldo_minutos from public.banco_horas_resumo('2026-11-16') where funcionario_id = 'e8000000-0000-4000-8000-000000000301')
+      = -1000 + (select depois from bh_dep) + 60
+  and (select e.saldo_acumulado from public.banco_horas_extrato('e8000000-0000-4000-8000-000000000301', '2026-11-01', '2026-11-16') e
+        where e.data = '2026-11-14' and e.tipo = 'dia') = -1000);
 rollback;

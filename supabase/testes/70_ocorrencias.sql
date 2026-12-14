@@ -138,6 +138,10 @@ select teste.erro('anexo com caminho fora do padrão', $$select public.ocorrenci
 select teste.erro('anexo de extensão não permitida', $$select public.ocorrencia_adicionar_anexo((select id from ox where nome = 'susp'), (select p from cam) || 'a.exe')$$, 'Anexo inválido');
 select teste.erro('anexo inexistente no Storage', $$select public.ocorrencia_adicionar_anexo((select id from ox where nome = 'susp'), (select p from cam) || 'nao.pdf')$$, 'Anexo não encontrado no armazenamento', 'P0002');
 insert into ox select 'anexo', public.ocorrencia_adicionar_anexo((select id from ox where nome = 'susp'), (select p from cam) || 'assinada.jpg', 'Documento assinado.jpg');
+select teste.erro('tipo de anexo inválido', $$select public.ocorrencia_adicionar_anexo((select id from ox where nome = 'susp'), (select p from cam) || 'assinada.jpg', null, 'x')$$,
+  'Tipo de anexo inválido', '22023');
+select teste.ok('anexo é documento por padrão e aparece com o tipo na lista',
+  (select tipo from public.funcionario_ocorrencia_anexos where id = (select id from ox where nome = 'anexo')) = 'documento');
 select teste.erro('anexo repetido', $$select public.ocorrencia_adicionar_anexo((select id from ox where nome = 'susp'), (select p from cam) || 'assinada.jpg')$$, 'Anexo já registrado', '23505');
 select teste.ok('listar: ocorrências por data desc com anexos',
   (select jsonb_agg(o ->> 'tipo') from jsonb_array_elements(public.ocorrencias_listar('e2000000-0000-4000-8000-000000000301')) o) = '["suspensao"]'::jsonb
@@ -152,6 +156,11 @@ do $$ begin
 end $$;
 insert into storage.objects (bucket_id, name) select 'funcionarios-documentos', p || 'f10.pdf' from cam;
 select teste.erro('limite de 10 anexos', $$select public.ocorrencia_adicionar_anexo((select id from ox where nome = 'susp'), (select p from cam) || 'f10.pdf')$$, 'Limite de 10 anexos por ocorrência');
+insert into ox select 'autoriz', public.ocorrencia_adicionar_anexo((select id from ox where nome = 'susp'), (select p from cam) || 'f10.pdf', 'Autorização.pdf', 'autorizacao');
+select teste.ok('autorização da alteração: limite próprio (entra com 10 documentos) e aparece com o tipo',
+  (select id from ox where nome = 'autoriz') is not null
+  and (select count(*) from jsonb_array_elements(public.ocorrencias_listar('e2000000-0000-4000-8000-000000000301') -> 0 -> 'anexos') x
+        where x ->> 'tipo' = 'autorizacao') = 1);
 select teste.ok('remover anexo devolve o caminho', public.ocorrencia_remover_anexo((select id from ox where nome = 'anexo')) = (select p from cam) || 'assinada.jpg');
 select teste.erro('anexo inexistente', $$select public.ocorrencia_remover_anexo(gen_random_uuid())$$, 'Anexo não encontrado', 'P0002');
 
@@ -197,7 +206,7 @@ select teste.erro('admin B não lê resumo de A', $$select public.ocorrencias_re
 -- excluir: devolve caminhos, cascata nos anexos e abonos, reapura
 select teste.como('b2.adm.a@teste.local');
 select teste.ok('excluir devolve os caminhos dos anexos',
-  cardinality(public.ocorrencia_excluir((select id from ox where nome = 'susp'))) = 9);
+  cardinality(public.ocorrencia_excluir((select id from ox where nome = 'susp'))) = 10);  -- 9 documentos + 1 autorização
 select teste.ok('excluir: anexos e abonos apagados, dia volta a ausente',
   not exists (select 1 from public.funcionario_ocorrencia_anexos where ocorrencia_id = (select id from ox where nome = 'susp'))
   and not exists (select 1 from public.ponto_abonos where funcionario_id = 'e2000000-0000-4000-8000-000000000301' and tipo = 'suspensao')
