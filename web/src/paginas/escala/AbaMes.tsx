@@ -37,7 +37,6 @@ import {
 } from "@/componentes/ui";
 import { useAvisos } from "@/componentes/avisos";
 import type {
-  AlertaEscala,
   EscalaDiaMembro,
   EscalaMembroMes,
   EscalaMes,
@@ -826,7 +825,8 @@ function LinhaMembro({
   tabela: React.RefObject<HTMLDivElement | null>;
 }) {
   const alertas = membro.alertas ?? [];
-  const nivel = alertas.some((a) => a.nivel === "vermelho") ? "vermelho" : alertas.length ? "amarelo" : null;
+  // 5x2: verde = todas as semanas com 2 folgas; vermelho = alguma semana fora; sem bolinha = não conferido
+  const nivel = membro.escala_5x2 === true ? "verde" : membro.escala_5x2 === false ? "vermelho" : null;
   const [nome, setNome] = useState(membro.nome);
   useEffect(() => setNome(membro.nome), [membro.nome]);
   return (
@@ -836,14 +836,14 @@ function LinhaMembro({
           "sticky left-0 z-10 max-w-[150px] min-w-[118px] truncate border-b sm:max-w-[220px] sm:min-w-[150px] border-borda px-2 py-1 text-xs font-semibold text-creme",
           listrada ? "bg-linha-listrada" : "bg-cartao",
         )}
-        title={[area ? `${membro.nome} · ${area}` : membro.nome, ...alertas.map(resumoAlerta)].join("\n")}
+        title={[area ? `${membro.nome} · ${area}` : membro.nome, ...(nivel === "verde" ? ["5x2 ok: 2 folgas em todas as semanas"] : alertas.map((a) => a.texto))].join("\n")}
         data-alerta={nivel ?? undefined}
       >
         {nivel && (
           <span
             role="img"
-            aria-label={alertas.map(resumoAlerta).join("; ")}
-            className={clsx("mr-1.5 inline-block size-2 rounded-full align-middle", nivel === "vermelho" ? "bg-perigo" : "bg-alerta")}
+            aria-label={nivel === "verde" ? "5x2 ok" : `Fora do 5x2: ${alertas.map((a) => a.texto).join("; ")}`}
+            className={clsx("mr-1.5 inline-block size-2 rounded-full align-middle", nivel === "vermelho" ? "bg-perigo" : "bg-sucesso")}
           />
         )}
         {editar ? (
@@ -1614,36 +1614,26 @@ function LinhaNova({
   );
 }
 
-/** Frase curta do alerta (para a dica do nome): "7 dias seguidos sem folga · 02–08/12". */
-function resumoAlerta(a: AlertaEscala): string {
-  const dia = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
-  const n = Number(/^(\d+)/.exec(a.texto)?.[1] ?? 0);
-  const oque = a.nivel === "vermelho" ? `${n} dias seguidos sem folga` : `${n} domingos seguidos sem folga`;
-  return `${oque} · ${dia(a.inicio)}–${dia(a.fim)}`;
-}
-
-/** Uma linha abaixo da grade: quantas pessoas em cada tipo de alerta (o detalhe fica na dica do nome). */
+/** Uma linha abaixo da grade: quantas pessoas no 5x2 e quantas fora (o detalhe fica na dica do nome). */
 function ResumoAlertas({ mes }: { mes: EscalaMes }) {
   const membros = mes.setores.flatMap((s) => s.membros);
-  const vermelhos = membros.filter((m) => (m.alertas ?? []).some((a) => a.nivel === "vermelho")).length;
-  const amarelos = membros.filter((m) => (m.alertas ?? []).some((a) => a.nivel === "amarelo")).length;
-  if (!vermelhos && !amarelos) return null;
+  const fora = membros.filter((m) => m.escala_5x2 === false).length;
+  const ok = membros.filter((m) => m.escala_5x2 === true).length;
+  if (!fora && !ok) return null;
   return (
     <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-lavanda" data-teste="alertas-lei" role="status">
-      <span className="font-semibold text-creme">Lei trabalhista:</span>
-      {vermelhos > 0 && (
+      <span className="font-semibold text-creme">Regra 5x2:</span>
+      <span className="inline-flex items-center gap-1.5">
+        <span aria-hidden className="size-2 rounded-full bg-sucesso" />
+        {ok} ok
+      </span>
+      {fora > 0 && (
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden className="size-2 rounded-full bg-perigo" />
-          {vermelhos} pessoa(s) com 7+ dias seguidos sem folga
+          {fora} fora (semana sem 2 folgas)
         </span>
       )}
-      {amarelos > 0 && (
-        <span className="inline-flex items-center gap-1.5">
-          <span aria-hidden className="size-2 rounded-full bg-alerta" />
-          {amarelos} com 3+ domingos seguidos sem folga
-        </span>
-      )}
-      <span>Passe o mouse no nome para ver as datas.</span>
+      <span>Passe o mouse no nome para ver a semana.</span>
     </p>
   );
 }

@@ -989,39 +989,32 @@ begin
   return (
     with calc as materialized (select * from public.escala_calcular(v_empresa, v_ini, v_fim)),
     dias as (select g::date as d from generate_series(v_ini, v_fim, interval '1 day') g),
-    -- alertas da lei trabalhista: olham 3 semanas antes do mês (sequências que começam no mês anterior)
-    ext as materialized (select e.funcionario_id, e.data, e.status from public.escala_calcular(v_empresa, v_ini - 21, v_fim) e),
-    -- dias seguidos trabalhando (DSR: Lei 605/49 e art. 67 da CLT — folga a cada 6 dias trabalhados)
-    seguidos as (
-      select x.funcionario_id, min(x.data) as ini, max(x.data) as fim, count(*)::int as n
-        from (select e.funcionario_id, e.data, e.data - (row_number() over (partition by e.funcionario_id order by e.data))::int as g
-                from ext e where e.status = 'trabalha') x
-       group by x.funcionario_id, x.g
-      having count(*) >= 7 and max(x.data) >= v_ini
+    -- regra 5x2: cada semana (segunda a domingo) que toca o mês precisa de 2 folgas (folga ou folga de BH).
+    -- Semanas com férias ou dias fora da escala/vínculo não entram na conta; quem só cobre (cobertura) também não.
+    ext as materialized (
+      select e.funcionario_id, e.data, e.status
+        from public.escala_calcular(v_empresa, v_ini - (extract(isodow from v_ini)::int - 1),
+                                    v_fim + (7 - extract(isodow from v_fim)::int)) e
     ),
-    -- domingos seguidos trabalhando (Lei 10.101/2000, art. 6º, par. único — folga no domingo ao menos a cada 3 semanas)
-    domingos as (
-      select x.funcionario_id, min(x.data) as ini, max(x.data) as fim, count(*)::int as n
-        from (select e.funcionario_id, e.data,
-                     e.data - (7 * row_number() over (partition by e.funcionario_id order by e.data))::int as g
-                from ext e where e.status = 'trabalha' and extract(isodow from e.data) = 7) x
-       group by x.funcionario_id, x.g
-      having count(*) >= 3 and max(x.data) >= v_ini
+    semanas as (
+      select e.funcionario_id, e.data - (extract(isodow from e.data)::int - 1) as seg,
+             count(*) filter (where e.status in ('folga', 'banco_horas'))::int as folgas,
+             bool_or(e.status in ('ferias', 'fora')) as fora
+        from ext e
+        join public.escala_membros mm on mm.funcionario_id = e.funcionario_id and mm.empresa_id = v_empresa and not mm.cobertura
+       group by e.funcionario_id, e.data - (extract(isodow from e.data)::int - 1)
     ),
     alertas as (
-      select a.funcionario_id, jsonb_agg(jsonb_build_object('nivel', a.nivel, 'texto', a.texto, 'inicio', a.ini, 'fim', a.fim)
-                                         order by a.nivel desc, a.ini) as lista
-        from (select sg.funcionario_id, 'vermelho' as nivel, sg.ini, sg.fim,
-                     sg.n || ' dias seguidos sem folga (' || to_char(sg.ini, 'DD/MM') || ' a ' || to_char(sg.fim, 'DD/MM')
-                     || '). A lei pede 1 folga a cada 6 dias trabalhados (DSR: Lei 605/49 e art. 67 da CLT).' as texto
-                from seguidos sg
-              union all
-              select dm.funcionario_id, 'amarelo', dm.ini, dm.fim,
-                     dm.n || ' domingos seguidos sem folga (' || to_char(dm.ini, 'DD/MM') || ' a ' || to_char(dm.fim, 'DD/MM')
-                     || '). A folga deve cair no domingo ao menos 1 vez a cada 3 semanas (Lei 10.101/2000, art. 6º). '
-                     || 'Confira a convenção coletiva.'
-                from domingos dm) a
-       group by a.funcionario_id
+      select w.funcionario_id,
+             jsonb_agg(jsonb_build_object('nivel', 'vermelho', 'inicio', w.seg, 'fim', w.seg + 6, 'folgas', w.folgas,
+                                          'texto', to_char(w.seg, 'DD/MM') || ' a ' || to_char(w.seg + 6, 'DD/MM') || ': '
+                                                   || w.folgas || case when w.folgas = 1 then ' folga' else ' folgas' end
+                                                   || ' (o 5x2 pede 2)')
+                       order by w.seg) filter (where w.folgas <> 2) as lista,
+             count(*) filter (where not w.fora) as conferidas
+        from semanas w
+       where not w.fora
+       group by w.funcionario_id
     ),
     -- (v3, §S.11) faltas do mês (FJ/FI); tabela da …0290 (função plpgsql: resolvida na execução)
     fal as (select fl.funcionario_id, fl.data, fl.tipo from public.funcionario_faltas fl
@@ -1051,6 +1044,10 @@ begin
                             'caminho', m.caminho, 'posicao', m.posicao, 'folga_fixa', m.caminho is null and not m.cobertura,
                             'cobertura', m.cobertura,
                             'alertas', coalesce((select al.lista from alertas al where al.funcionario_id = m.funcionario_id), '[]'::jsonb),
+                            'escala_5x2', case when m.cobertura then null
+                                               when (select al.conferidas from alertas al where al.funcionario_id = m.funcionario_id) > 0
+                                               then not exists (select 1 from alertas al where al.funcionario_id = m.funcionario_id and al.lista is not null)
+                                          end,
                             'area', public.escala_area(s.id, m.caminho, v_ini),
                             'trabalha', (select count(*) from calc c where c.funcionario_id = m.funcionario_id and c.status = 'trabalha'),
                             'folgas', (select count(*) from calc c where c.funcionario_id = m.funcionario_id and c.status = 'folga'),
