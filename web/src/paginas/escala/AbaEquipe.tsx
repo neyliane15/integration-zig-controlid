@@ -284,7 +284,8 @@ interface Rascunho {
 }
 
 function rascunhoDe(setor: EscalaSetorSemana): Rascunho[] {
-  return setor.membros.map((m) => ({
+  // quem só cobre (cobertura) não faz parte da equipe fixa: não aparece aqui nem é gravado como membro
+  return setor.membros.filter((m) => !m.cobertura).map((m) => ({
     funcionario_id: m.funcionario_id,
     nome: m.nome,
     cargo: m.cargo,
@@ -401,7 +402,7 @@ function CartaoSetor({
 
   return (
     <Cartao
-      sobrancelha={`Setor · ${setor.membros.length} pessoa(s)`}
+      sobrancelha={`Setor · ${setor.membros.filter((m) => !m.cobertura).length} pessoa(s)`}
       titulo={setor.nome}
       acoes={
         editar && (

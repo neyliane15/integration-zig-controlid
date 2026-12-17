@@ -325,8 +325,16 @@ select public.escala_definir_membros((select setor_id from public.escala_membros
       and not m.cobertura));
 select teste.ok('salvar a equipe do setor não apaga quem só cobre',
   exists (select 1 from public.escala_membros where funcionario_id = 'e7600000-0000-4000-8000-000000000399' and cobertura));
-select teste.ok('semana base não mostra quem só cobre',
-  not exists (select 1 from jsonb_array_elements(public.escala_semana('2026-11-16') -> 'setores') st, jsonb_array_elements(st -> 'membros') m
+select teste.ok('semana segue a escala real: quem cobre aparece como cobertura (fora dos caminhos) e o titular de folga no dia',
+  (select m ->> 'cobertura' from jsonb_array_elements(public.escala_semana('2026-11-16') -> 'setores') st, jsonb_array_elements(st -> 'membros') m
+    where m ->> 'funcionario_id' = 'e7600000-0000-4000-8000-000000000399') = 'true'
+  and not exists (select 1 from jsonb_array_elements(public.escala_semana('2026-11-16') -> 'setores') st, jsonb_array_elements(st -> 'caminhos') c
+                   where c -> 'funcionarios' ? 'e7600000-0000-4000-8000-000000000399')
+  and (select (m -> 'folgas_semana') @> to_jsonb(extract(isodow from (select min(data) from cob_antes where j ->> 'status' = 'trabalha'))::int - 1)
+         from jsonb_array_elements(public.escala_semana('2026-11-16') -> 'setores') st, jsonb_array_elements(st -> 'membros') m
+        where m ->> 'funcionario_id' = 'e7600000-0000-4000-8000-000000000302'));
+select teste.ok('outra semana: quem só cobre não aparece',
+  not exists (select 1 from jsonb_array_elements(public.escala_semana('2026-11-02') -> 'setores') st, jsonb_array_elements(st -> 'membros') m
                where m ->> 'funcionario_id' = 'e7600000-0000-4000-8000-000000000399'));
 select teste.erro('cobrir a si mesmo', $$select public.escala_substituir('e7600000-0000-4000-8000-000000000302', array['2026-11-16'::date], 'e7600000-0000-4000-8000-000000000302')$$,
   'Escolha outro funcionário para cobrir', '22023');

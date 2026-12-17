@@ -1056,15 +1056,22 @@ begin
 
   return (
     with r as materialized (select * from public.escala_membros_rodizio(v_empresa)),
+    -- semana real: rodízio + ajustes do mês (folga, férias, BH, cobertura); o que mudar na escala do mês aparece aqui
+    cal as materialized (select * from public.escala_calcular(v_empresa, v_seg, v_seg + 6)),
     mem as (
-      select r.*, f.nome, f.cargo, m.ordem,
-             coalesce(case when v_w is null or r.caminho is null then r.folgas_base
-                           else (select a.folgas_base from r a
-                                  where a.setor_id = r.setor_id and a.caminho = r.caminho
-                                    and a.k = (((r.k + v_w + coalesce(v_cfg.fase, 0) + r.fase_setor) % r.n) + r.n) % r.n) end,
-                      r.folgas_base) as folgas_semana
+      select r.*, f.nome, f.cargo, m.ordem, m.cobertura,
+             case when exists (select 1 from cal c where c.funcionario_id = r.funcionario_id)
+                  then coalesce((select array_agg((extract(isodow from c.data)::int - 1)::smallint order by c.data)
+                                   from cal c where c.funcionario_id = r.funcionario_id and c.status <> 'trabalha'), '{}')
+                  else coalesce(case when v_w is null or r.caminho is null then r.folgas_base
+                                     else (select a.folgas_base from r a
+                                            where a.setor_id = r.setor_id and a.caminho = r.caminho
+                                              and a.k = (((r.k + v_w + coalesce(v_cfg.fase, 0) + r.fase_setor) % r.n) + r.n) % r.n) end,
+                                r.folgas_base) end as folgas_semana
         from r join public.funcionarios f on f.id = r.funcionario_id join public.escala_membros m on m.id = r.id
+       -- quem só cobre entra só na semana em que cobre alguém
        where not m.cobertura
+          or exists (select 1 from cal c where c.funcionario_id = r.funcionario_id and c.status = 'trabalha')
     ),
     wd as (select generate_series(0, 6) as d)
     select jsonb_build_object(
@@ -1073,29 +1080,34 @@ begin
       'setores', coalesce((
         select jsonb_agg(jsonb_build_object(
                  'id', s.id, 'nome', s.nome, 'ordem', s.ordem, 'fase', s.fase,
-                 'total', (select count(*) from mem m where m.setor_id = s.id),
+                 'total', (select count(*) from mem m where m.setor_id = s.id and not m.cobertura),
                  'areas', to_jsonb(s.areas), 'rodizio_areas_desde', s.rodizio_areas_desde,
                  'caminhos', coalesce((select jsonb_agg(jsonb_build_object('caminho', cm.caminho, 'funcionarios', cm.funcs, 'nomes', cm.nomes,
                                                                            'area', public.escala_area(s.id, cm.caminho, v_seg))
                                                         order by cm.caminho)
                                          from (select m.caminho, jsonb_agg(m.funcionario_id order by m.posicao, m.id) as funcs,
                                                       jsonb_agg(m.nome order by m.posicao, m.id) as nomes
-                                                 from mem m where m.setor_id = s.id and m.caminho is not null group by m.caminho) cm), '[]'),
+                                                 from mem m where m.setor_id = s.id and m.caminho is not null and not m.cobertura
+                                                group by m.caminho) cm), '[]'),
                  'membros', coalesce((select jsonb_agg(jsonb_build_object(
                                                'funcionario_id', m.funcionario_id, 'nome', m.nome, 'cargo', m.cargo,
                                                'chegada_padrao', public.escala_hora(m.chegada_padrao), 'caminho', m.caminho,
-                                               'posicao', m.posicao, 'folga_fixa', m.caminho is null,
+                                               'posicao', m.posicao, 'folga_fixa', m.caminho is null and not m.cobertura,
+                                               'cobertura', m.cobertura,
                                                'folgas_base', to_jsonb(m.folgas_base), 'folgas_semana', to_jsonb(m.folgas_semana))
                                              order by m.ordem, m.nome collate "C", m.id)
                                         from mem m where m.setor_id = s.id), '[]'),
-                 'na_escala_base', (select jsonb_agg((select count(*) from mem m where m.setor_id = s.id and not (wd.d::smallint = any (m.folgas_base)))
+                 'na_escala_base', (select jsonb_agg((select count(*) from mem m where m.setor_id = s.id and not m.cobertura
+                                                             and not (wd.d::smallint = any (m.folgas_base)))
                                                      order by wd.d) from wd),
                  'na_escala_semana', (select jsonb_agg((select count(*) from mem m where m.setor_id = s.id and not (wd.d::smallint = any (m.folgas_semana)))
                                                        order by wd.d) from wd))
                order by s.ordem, s.nome collate "C", s.id)
           from public.escala_setores s where s.empresa_id = v_empresa), '[]'),
-      'na_escala_base', (select jsonb_agg((select count(*) from mem m where not (wd.d::smallint = any (m.folgas_base))) order by wd.d) from wd),
+      'na_escala_base', (select jsonb_agg((select count(*) from mem m where not m.cobertura and not (wd.d::smallint = any (m.folgas_base)))
+                                          order by wd.d) from wd),
       'na_escala_semana', (select jsonb_agg((select count(*) from mem m where not (wd.d::smallint = any (m.folgas_semana))) order by wd.d) from wd))
   );
 end $$;
-comment on function public.escala_semana(date, uuid) is '[api] Semana base e semana de p_data pela regra do rodízio (sem ajustes).';
+comment on function public.escala_semana(date, uuid) is
+  '[api] Semana base (rodízio) e semana de p_data como está na escala (rodízio + ajustes + coberturas).';

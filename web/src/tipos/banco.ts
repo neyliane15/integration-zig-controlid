@@ -1380,7 +1380,10 @@ export interface EscalaMembroSemana {
   caminho: number | null
   posicao: number | null
   folga_fixa: boolean
+  /** só cobre outras pessoas: aparece na semana em que cobre (não entra na equipe nem nos caminhos) */
+  cobertura?: boolean
   folgas_base: number[]
+  /** dias (0=SEG..6=DOM) sem trabalho nesta semana, como está na escala (rodízio + ajustes + coberturas) */
   folgas_semana: number[]
 }
 export interface EscalaSetorSemana {
