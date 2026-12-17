@@ -115,18 +115,20 @@ create function pg_temp.alertas(p_func uuid, p_mes text default '2026-11') retur
 create function pg_temp.ok5x2(p_func uuid, p_mes text default '2026-11') returns text language sql as $$
   select m ->> 'escala_5x2' from jsonb_array_elements(public.escala_mes(p_mes, 'e7600000-0000-4000-8000-00000000000a') -> 'setores') s,
          jsonb_array_elements(s -> 'membros') m where (m ->> 'funcionario_id')::uuid = p_func $$;
-select teste.ok('5x2: Chef tem só a folga fixa de quinta (1 por semana) = vermelho, uma semana por alerta',
+select teste.ok('5x2: Chef com 1 folga fixa por semana = vermelho (menos folgas no mês do que o 5x2 dá)',
   pg_temp.ok5x2('e7600000-0000-4000-8000-000000000305') = 'false'
-  and (select a ->> 'texto' from jsonb_array_elements(pg_temp.alertas('e7600000-0000-4000-8000-000000000305')) a order by a ->> 'inicio' limit 1)
-      = '02/11 a 08/11: 1 folga (o 5x2 pede 2)');
-select teste.ok('5x2: quem segue o rodízio (2 folgas por semana) = verde',
+  and (select a ->> 'texto' from jsonb_array_elements(pg_temp.alertas('e7600000-0000-4000-8000-000000000305')) a) = 'Só 4 folgas no mês (o 5x2 dá 8)');
+select teste.ok('5x2: quem segue o rodízio = verde (folgas mudam de dia entre as semanas)',
   pg_temp.ok5x2('e7600000-0000-4000-8000-000000000303') = 'true'
   and jsonb_array_length(pg_temp.alertas('e7600000-0000-4000-8000-000000000303')) = 0);
 select public.escala_ajustar('e7600000-0000-4000-8000-000000000303', '2026-11-10', 'folga');
-select teste.ok('5x2: uma folga a mais na semana vira vermelho naquela semana',
-  pg_temp.ok5x2('e7600000-0000-4000-8000-000000000303') = 'false'
-  and (select a ->> 'texto' from jsonb_array_elements(pg_temp.alertas('e7600000-0000-4000-8000-000000000303')) a) = '09/11 a 15/11: 3 folgas (o 5x2 pede 2)');
+select teste.ok('5x2: folga a mais não deixa vermelho', pg_temp.ok5x2('e7600000-0000-4000-8000-000000000303') = 'true');
 select public.escala_ajustar('e7600000-0000-4000-8000-000000000303', '2026-11-10', null);
+select public.escala_ajustar_periodo('e7600000-0000-4000-8000-000000000303', '2026-11-09', '2026-11-15', 'trabalha');
+select teste.ok('5x2: uma semana sem folga = vermelho com os dias seguidos',
+  pg_temp.ok5x2('e7600000-0000-4000-8000-000000000303') = 'false'
+  and exists (select 1 from jsonb_array_elements(pg_temp.alertas('e7600000-0000-4000-8000-000000000303')) a where a ->> 'texto' like '%dias seguidos sem folga%'));
+select public.escala_ajustar_periodo('e7600000-0000-4000-8000-000000000303', '2026-11-09', '2026-11-15', null);
 select teste.ok('5x2: desfazer volta ao verde', pg_temp.ok5x2('e7600000-0000-4000-8000-000000000303') = 'true');
 select teste.ok('escala_mes: contagens do mês do Chef', (select (m ->> 'trabalha', m ->> 'folgas', m ->> 'folga_fixa') = ('25', '4', 'true')
   from jsonb_array_elements(public.escala_mes('2026-11') -> 'setores') s, jsonb_array_elements(s -> 'membros') m where s ->> 'nome' = 'Cozinha'));
