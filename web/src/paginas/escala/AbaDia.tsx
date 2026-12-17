@@ -2,7 +2,7 @@
  * Aba "Dia" da escala: o jeito simples de mexer na escala de um dia. Por setor, quem trabalha (com o horário de chegada)
  * e quem está de folga/férias/BH. No dia dá para mudar o horário, dar folga, chamar quem está de folga e trocar uma pessoa
  * por outra (quem sai fica de folga e quem entra assume o horário). Tudo vira ajuste do dia (escala_ajustar) e pode ser
- * desfeito ("voltar ao automático"). PDF do dia para imprimir.
+ * desfeito ("voltar ao automático"). "Trabalha hoje" coloca quem está de folga para trabalhar no dia. PDF do dia para imprimir.
  */
 import { useMemo, useRef, useState } from "react";
 import clsx from "clsx";
@@ -96,7 +96,7 @@ export function AbaDia({ hoje, editar }: { hoje: string; editar: boolean }) {
 
   async function chamar(p: Pessoa) {
     try {
-      await gravar(p.membro.funcionario_id, "trabalha", p.membro.chegada_padrao ?? null, "Chamado para trabalhar");
+      await gravar(p.membro.funcionario_id, "trabalha", p.membro.chegada_padrao ?? null, "Trabalha no dia de folga");
       avisos.sucesso(`${p.membro.nome} trabalha em ${formatarData(data)}`);
     } catch (e) {
       avisos.erro(e);
@@ -208,7 +208,7 @@ export function AbaDia({ hoje, editar }: { hoje: string; editar: boolean }) {
                               )}
                               {p.dia.status === "folga" && (
                                 <Botao variante="secundario" tamanho="p" icone={<UserPlus aria-hidden className="size-4" />} disabled={ajustar.isPending} onClick={() => void chamar(p)}>
-                                  Chamar
+                                  {data === hoje ? "Trabalha hoje" : "Trabalha neste dia"}
                                 </Botao>
                               )}
                             </span>
