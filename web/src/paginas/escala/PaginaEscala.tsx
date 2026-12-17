@@ -106,6 +106,7 @@ export function PaginaEscala() {
                 semana={semana.data}
                 setorId={aba.slice(2)}
                 hoje={hoje}
+                editar={editar}
               />
             )}
             {aba === "equipe" && semana.data && (

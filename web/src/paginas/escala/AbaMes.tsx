@@ -5,6 +5,8 @@
  * FI injustificada — tiram a comissão do dia). Copiar para Excel (TSV).
  */
 import {
+  createContext,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -42,6 +44,7 @@ import type {
 import {
   useAjustarDia,
   useEscalaMes,
+  useSubstituir,
   useTrocarFolga,
 } from "@/consultas/escala";
 import {
@@ -68,7 +71,8 @@ import {
   teclaNavega,
   textoCelula,
 } from "@/lib/escala";
-import { formatarData, somarDias } from "@/lib/formato";
+import { formatarData, normalizar, somarDias } from "@/lib/formato";
+import { useFuncionarios } from "@/consultas/funcionarios";
 
 interface Selecionada {
   funcionarioId: string;
@@ -86,9 +90,44 @@ function chegadaDoAjuste(
 }
 
 /** Texto da célula na grade: F, FÉ ou a chegada do dia quando difere da padrão (a padrão aparece ao lado do nome). */
+/** Seleção de várias células (como no Excel): de (r0, c0) até (r1, c1). */
+interface Faixa {
+  r0: number;
+  c0: number;
+  r1: number;
+  c1: number;
+}
+const dentroDaFaixa = (f: Faixa, r: number, c: number) =>
+  r >= Math.min(f.r0, f.r1) && r <= Math.max(f.r0, f.r1) && c >= Math.min(f.c0, f.c1) && c <= Math.max(f.c0, f.c1);
+
+/** O que a grade oferece às células: seleção (clique com Shift, arrastar, Shift+setas), colar e apagar em bloco. */
+interface Grade {
+  faixa: Faixa | null;
+  iniciar(r: number, c: number, estender: boolean): void;
+  arrastar(r: number, c: number): void;
+  estender(r: number, c: number): void;
+  /** true = colou em várias células (o colar normal da célula não acontece) */
+  colar(r: number, c: number, texto: string): boolean;
+  /** true = apagou a seleção inteira */
+  limpar(): boolean;
+}
+const GradeCtx = createContext<Grade | null>(null);
+
+/** Código da escala (F, FÉ, BH, FJ, FI, horário ou vazio)? Qualquer outra coisa é nome de funcionário. */
+function ehCodigo(texto: string): boolean {
+  const v = normT(texto);
+  return v === "" || ["F", "FÉ", "BH", "FJ", "FI"].includes(v) || /^\d{1,2}h(\d{2})?$/.test(v);
+}
+
+/** Nome curto para caber na célula (primeiro nome, até 6 letras). */
+function nomeCurto(nome: string): string {
+  return (nome.trim().split(/\s+/)[0] ?? "").slice(0, 6);
+}
+
 function textoDaGrade(m: EscalaMembroMes, d: EscalaDiaMembro): string {
   if (d.status === "fora") return "";
   if (d.falta) return codigoFalta(d.falta);
+  if (d.substituto) return nomeCurto(d.substituto);
   return textoCelula(
     d.status,
     d.status === "trabalha" ? chegadaDoAjuste(m, d) : null,
@@ -121,6 +160,15 @@ export function AbaMes({
 }) {
   const consulta = useEscalaMes(mes);
   const ajustar = useAjustarDia();
+  const substituir = useSubstituir();
+  const funcionarios = useFuncionarios();
+  const [faixa, setFaixa] = useState<Faixa | null>(null);
+  const arrastando = useRef(false);
+  useEffect(() => {
+    const soltar = () => (arrastando.current = false);
+    window.addEventListener("mouseup", soltar);
+    return () => window.removeEventListener("mouseup", soltar);
+  }, []);
   const avisos = useAvisos();
   const [sel, setSel] = useState<Selecionada | null>(null);
   /** célula em que digitaram FJ: o painel abre o formulário de motivo */
@@ -221,6 +269,28 @@ export function AbaMes({
     const d = membro.dias[j];
     if (!d || d.status === "fora") return true;
     if (normT(texto) === normT(textoDaGrade(membro, d))) return true;
+    if (!ehCodigo(texto)) {
+      const achado = acharFuncionario(texto);
+      if (typeof achado === "string") {
+        avisos.erro(achado);
+        return false;
+      }
+      cobrir(membro, [d.data], achado.id);
+      return true;
+    }
+    if (d.substituto_id) {
+      // célula coberta: primeiro desfaz a cobertura; vazio = volta ao automático
+      substituir.mutate(
+        { funcionarioId: membro.funcionario_id, datas: [d.data], substitutoId: null },
+        {
+          onSuccess: () => {
+            if (normT(texto) !== "") confirmarTexto(setor, membro, j, texto);
+          },
+          onError: (e) => avisos.erro(e),
+        },
+      );
+      return true;
+    }
     const falta = faltaDoTexto(texto);
     if (falta === "justificada") {
       // motivo obrigatório: abre o formulário no painel
@@ -269,6 +339,113 @@ export function AbaMes({
     gravar(membro.funcionario_id, d.data, r.estado, r.chegada);
     return true;
   }
+
+  /** funcionário ativo pelo nome digitado (começo do nome ou de uma palavra); texto = erro para mostrar */
+  function acharFuncionario(texto: string): { id: string; nome: string } | string {
+    const q = normalizar(texto);
+    const ativos = (funcionarios.data ?? []).filter((f) => f.ativo);
+    const exatos = ativos.filter((f) => normalizar(f.nome) === q);
+    if (exatos.length === 1) return exatos[0]!;
+    const achados = ativos.filter((f) => {
+      const n = normalizar(f.nome);
+      return n.startsWith(q) || n.split(/\s+/).some((p) => p.startsWith(q));
+    });
+    if (achados.length === 1) return achados[0]!;
+    if (!achados.length) return `Não achei funcionário com "${texto.trim()}". Use F, FÉ, BH, um horário (ex.: 18h) ou o nome de alguém.`;
+    return `Mais de um funcionário com "${texto.trim()}" (${achados.slice(0, 4).map((f) => f.nome).join(", ")}…): digite mais do nome.`;
+  }
+
+  function cobrir(membro: EscalaMembroMes, datas: string[], substitutoId: string | null) {
+    const dias = datas.filter((dt) => membro.dias.find((x) => x.data === dt && x.status !== "fora"));
+    if (!dias.length) return;
+    substituir.mutate(
+      { funcionarioId: membro.funcionario_id, datas: dias, substitutoId },
+      {
+        onSuccess: (n) => {
+          if (substitutoId && !n) avisos.info(`${membro.nome} não trabalha nesse(s) dia(s): nada para cobrir.`);
+        },
+        onError: (e) => avisos.erro(e),
+      },
+    );
+  }
+
+  /** células da seleção (linha, coluna), em ordem */
+  function celulasDaFaixa(f: Faixa) {
+    const out: { r: number; c: number }[] = [];
+    for (let r = Math.min(f.r0, f.r1); r <= Math.max(f.r0, f.r1); r++)
+      for (let c = Math.min(f.c0, f.c1); c <= Math.max(f.c0, f.c1); c++) out.push({ r, c });
+    return out;
+  }
+
+  /** o mesmo texto em várias células (Excel: digitar com várias selecionadas + Enter) */
+  function aplicarEmCelulas(celulas: { r: number; c: number; texto: string }[]) {
+    if (!m) return;
+    // nomes: uma cobertura por pessoa com todos os dias de uma vez
+    const porMembro = new Map<string, { membro: EscalaMembroMes; datas: string[]; alvo: string | null }>();
+    for (const { r, c, texto } of celulas) {
+      const l = linhas[r];
+      const d = l?.membro.dias[c];
+      if (!l || !d || d.status === "fora") continue;
+      if (!ehCodigo(texto)) {
+        const achado = acharFuncionario(texto);
+        if (typeof achado === "string") {
+          avisos.erro(achado);
+          return;
+        }
+        const k = `${l.membro.funcionario_id}|${achado.id}`;
+        const g = porMembro.get(k) ?? { membro: l.membro, datas: [], alvo: achado.id };
+        g.datas.push(d.data);
+        porMembro.set(k, g);
+      } else if (normT(texto) === "" && d.substituto_id) {
+        const k = `${l.membro.funcionario_id}|-`;
+        const g = porMembro.get(k) ?? { membro: l.membro, datas: [], alvo: null };
+        g.datas.push(d.data);
+        porMembro.set(k, g);
+      } else {
+        confirmarTexto(l.setor, l.membro, c, texto);
+      }
+    }
+    for (const g of porMembro.values()) cobrir(g.membro, g.datas, g.alvo);
+  }
+
+  /** confirma a célula; com várias selecionadas (incluindo esta), vale para todas */
+  function confirmarCelula(setor: EscalaSetorMes, membro: EscalaMembroMes, r: number, j: number, texto: string): boolean {
+    if (faixa && celulasDaFaixa(faixa).length > 1 && dentroDaFaixa(faixa, r, j)) {
+      const d = membro.dias[j];
+      if (d && normT(texto) !== normT(textoDaGrade(membro, d))) {
+        aplicarEmCelulas(celulasDaFaixa(faixa).map((x) => ({ ...x, texto })));
+        setFaixa(null);
+        return true;
+      }
+    }
+    return confirmarTexto(setor, membro, j, texto);
+  }
+
+  const grade: Grade = {
+    faixa,
+    iniciar: (r, c, estender) => {
+      arrastando.current = true;
+      setFaixa((f) => (estender && f ? { ...f, r1: r, c1: c } : { r0: r, c0: c, r1: r, c1: c }));
+    },
+    arrastar: (r, c) => {
+      if (arrastando.current) setFaixa((f) => (f ? { ...f, r1: r, c1: c } : f));
+    },
+    estender: (r, c) => setFaixa((f) => (f ? { ...f, r1: r, c1: c } : { r0: r, c0: c, r1: r, c1: c })),
+    colar: (r, c, texto) => {
+      const linhasTsv = texto.replace(/\r/g, "").replace(/\n+$/, "").split("\n");
+      const celulas = linhasTsv.flatMap((linha, i) => linha.split("\t").map((t, j) => ({ r: r + i, c: c + j, texto: t })));
+      if (celulas.length <= 1) return false;
+      aplicarEmCelulas(celulas.filter((x) => x.r < linhas.length && x.c < (m?.dias.length ?? 0)));
+      setFaixa(null);
+      return true;
+    },
+    limpar: () => {
+      if (!faixa || celulasDaFaixa(faixa).length <= 1) return false;
+      aplicarEmCelulas(celulasDaFaixa(faixa).map((x) => ({ ...x, texto: "" })));
+      setFaixa(null);
+      return true;
+    },
+  };
 
   async function copiar() {
     if (!m) return;
@@ -393,8 +570,12 @@ export function AbaMes({
             <b>bh</b> para folga de banco de horas (as horas do dia saem do banco);
             deixe vazio para limpar. <b>fj</b> registra falta justificada (pede o
             motivo) e <b>fi</b> falta injustificada; as duas tiram a comissão do
-            dia. Enter ou ↓ desce, ↑ sobe e ← → andam para o lado. Células com
-            contorno foram ajustadas à mão.
+            dia. Digite o <b>nome de outro funcionário</b> para ele cobrir o dia (quem está
+            na linha fica de folga; quem não estava na escala entra como cobertura).
+            Como no Excel: arraste ou use Shift+clique e Shift+setas para selecionar
+            várias células e digite uma vez para todas; cole (Ctrl+V) várias células
+            copiadas de uma planilha; Delete apaga a seleção. Enter ou ↓ desce, ↑ sobe
+            e ← → andam para o lado. Células com contorno foram ajustadas à mão.
           </>
         )}
       </p>
@@ -437,6 +618,7 @@ export function AbaMes({
             data-teste="grade-mes"
             data-hoje={m.hoje}
           >
+            <GradeCtx.Provider value={grade}>
             <table className="w-max border-separate border-spacing-0 text-[11px]">
               <thead>
                 <tr>
@@ -518,7 +700,7 @@ export function AbaMes({
                         aoSelecionar={(data) =>
                           setSel({ funcionarioId: x.funcionario_id, data })
                         }
-                        aoConfirmar={(j, t) => confirmarTexto(s, x, j, t)}
+                        aoConfirmar={(j, t) => confirmarCelula(s, x, inicio + k, j, t)}
                         tabela={tabela}
                       />
                     )),
@@ -544,6 +726,7 @@ export function AbaMes({
                 </tr>
               </tbody>
             </table>
+            </GradeCtx.Provider>
           </div>
           <div ref={legenda}>
             <Legenda />
@@ -611,6 +794,11 @@ function LinhaMembro({
         title={area ? `${membro.nome} · ${area}` : membro.nome}
       >
         {membro.nome}
+        {membro.cobertura && (
+          <small className="ml-1 rounded bg-info/15 px-1 text-[10px] font-semibold text-info" title="Entrou na escala para cobrir outras pessoas">
+            cobertura
+          </small>
+        )}
         {membro.chegada_padrao && (
           <small className="ml-1 text-[10px] font-semibold text-lavanda">
             {horaParaChegada(membro.chegada_padrao)}
@@ -681,6 +869,8 @@ function Celula({
   tabela: React.RefObject<HTMLDivElement | null>;
 }) {
   const texto = textoDaGrade(membro, dia);
+  const grade = useContext(GradeCtx);
+  const naFaixa = !!grade?.faixa && (grade.faixa.r0 !== grade.faixa.r1 || grade.faixa.c0 !== grade.faixa.c1) && dentroDaFaixa(grade.faixa, r, c);
   /** false = recusado/desviado (FJ abre o motivo no painel): a célula volta e o foco não anda */
   const confirmar = (t: string): boolean => {
     const ok = aoConfirmar(t);
@@ -702,8 +892,27 @@ function Celula({
       e.currentTarget.blur();
       return;
     }
-    if (!teclaNavega(e.key)) return;
     const el = e.currentTarget;
+    // Delete/Backspace com várias células selecionadas e o texto todo marcado: apaga a seleção inteira
+    if ((e.key === "Delete" || e.key === "Backspace") && el.selectionStart === 0 && el.selectionEnd === el.value.length && grade?.limpar()) {
+      e.preventDefault();
+      jaGravou.current = true;
+      el.blur();
+      return;
+    }
+    // Shift+setas: estende a seleção (sem gravar), como no Excel
+    if (e.shiftKey && e.key.startsWith("Arrow")) {
+      const dl = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+      const dc = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      const f = grade?.faixa;
+      const r1 = Math.max(0, Math.min(limites.linhas - 1, (f ? f.r1 : r) + dl));
+      const c1 = Math.max(0, Math.min(limites.colunas - 1, (f ? f.c1 : c) + dc));
+      if (!f) grade?.iniciar(r, c, false);
+      grade?.estender(r1, c1);
+      e.preventDefault();
+      return;
+    }
+    if (!teclaNavega(e.key)) return;
     const prox = proximaCelula({ linha: r, coluna: c }, e.key, limites, {
       inicio: el.selectionStart ?? 0,
       fim: el.selectionEnd ?? 0,
@@ -738,7 +947,11 @@ function Celula({
         dia.falta === "justificada" && "bg-falta-j-suave",
         dia.ajustado && "shadow-[inset_0_0_0_2px_var(--color-ouro)]",
         selecionada && "outline-2 -outline-offset-2 outline-creme",
+        dia.substituto && "bg-info/10!",
+        naFaixa && "bg-ouro/20! shadow-[inset_0_0_0_1px_var(--color-ouro)]",
       )}
+      onMouseDown={(e) => editar && grade?.iniciar(r, c, e.shiftKey)}
+      onMouseEnter={() => editar && grade?.arrastar(r, c)}
       data-data={dia.data}
       data-status={dia.status}
       data-ajustado={dia.ajustado ? "1" : undefined}
@@ -751,12 +964,20 @@ function Celula({
       ) : (
         <input
           value={valor}
-          maxLength={6}
+          maxLength={40}
           readOnly={!editar}
           data-r={r}
           data-c={c}
           aria-label={rotulo}
-          title={dia.motivo ?? undefined}
+          title={dia.substituto ? `Coberto por ${dia.substituto}` : (dia.motivo ?? undefined)}
+          onPaste={(e) => {
+            if (!editar) return;
+            if (grade?.colar(r, c, e.clipboardData.getData("text/plain"))) {
+              e.preventDefault();
+              jaGravou.current = true;
+              e.currentTarget.blur();
+            }
+          }}
           onChange={(e) => setValor(e.target.value)}
           onFocus={(e) => {
             aoSelecionar();
@@ -776,6 +997,7 @@ function Celula({
             dia.status === "banco_horas" && "font-bold text-ouro-claro",
             dia.falta === "injustificada" && "font-bold text-tinta-falta!",
             dia.falta === "justificada" && "font-bold text-falta-j!",
+            dia.substituto && "font-bold text-info!",
             !editar && "cursor-default",
           )}
         />

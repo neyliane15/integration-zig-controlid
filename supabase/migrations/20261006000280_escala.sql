@@ -82,6 +82,15 @@ create index if not exists escala_ajustes_criado_por_idx on public.escala_ajuste
 comment on table public.escala_ajustes is
   '[api:leitura] Ajustes da escala por dia (status e/ou chegada). Só G A M leem a tabela; leitura vê pela escala_mes.';
 
+-- Cobertura (escala do mês como planilha): escrever o nome de outro funcionário no dia de alguém = esse outro cobre o
+-- dia. O titular fica de folga (ajuste com substituto_id); quem cobre trabalha no horário do titular (ajuste com
+-- cobrindo_id). Quem não estava na escala entra no setor como "cobertura": só aparece nos dias em que cobre.
+alter table public.escala_membros add column if not exists cobertura boolean not null default false;
+alter table public.escala_ajustes add column if not exists substituto_id uuid references public.funcionarios (id) on delete set null;
+alter table public.escala_ajustes add column if not exists cobrindo_id uuid references public.funcionarios (id) on delete set null;
+create index if not exists escala_ajustes_substituto_idx on public.escala_ajustes (substituto_id);
+create index if not exists escala_ajustes_cobrindo_idx on public.escala_ajustes (cobrindo_id);
+
 -- abono de férias gerado pela escala (coluna criada em …0200)
 do $$
 begin
@@ -220,7 +229,8 @@ language sql stable security definer rows 40 set search_path = public, extension
     select b.*,
            case when b.d < b.ancora or not public.ponto_no_vinculo(b.data_admissao, b.data_desligamento, b.d) then 'fora'
                 when (extract(isodow from b.d)::int - 1)::smallint = any (alvo.folgas_base) then 'folga'
-                else 'trabalha' end as st_auto
+                else 'trabalha' end as st_auto,
+           exists (select 1 from public.escala_membros x where x.id = b.id and x.cobertura) as cob
       from base b
       left join lateral (
         select a.folgas_base from mem a
@@ -231,10 +241,11 @@ language sql stable security definer rows 40 set search_path = public, extension
       ) alvo on true
   )
   select c.funcionario_id, c.id, c.setor_id, c.d,
-         case when c.st_auto = 'fora' then 'fora' else coalesce(aj.status, c.st_auto) end,
-         c.st_auto,
+         case when c.st_auto = 'fora' then 'fora' when c.cob then coalesce(aj.status, 'fora') else coalesce(aj.status, c.st_auto) end,
+         case when c.cob then 'fora' else c.st_auto end,
          case when c.st_auto <> 'fora' and aj.status is not null then 'ajuste' else 'auto' end,
-         case when c.st_auto <> 'fora' and coalesce(aj.status, c.st_auto) = 'trabalha' then coalesce(aj.chegada, c.chegada_padrao) end,
+         case when c.st_auto <> 'fora' and (case when c.cob then aj.status else coalesce(aj.status, c.st_auto) end) = 'trabalha'
+              then coalesce(aj.chegada, c.chegada_padrao) end,
          c.st_auto <> 'fora' and aj.id is not null,
          aj.status, aj.chegada, aj.motivo
     from calc c
@@ -407,7 +418,8 @@ begin
   on conflict (funcionario_id) do update set
     setor_id = excluded.setor_id, folgas_base = excluded.folgas_base, chegada_padrao = excluded.chegada_padrao,
     caminho = excluded.caminho, posicao = excluded.posicao, ordem = excluded.ordem,
-    modelo_posicao = coalesce(excluded.modelo_posicao, m.modelo_posicao)
+    modelo_posicao = coalesce(excluded.modelo_posicao, m.modelo_posicao),
+    cobertura = false   -- colocado na equipe de vez: deixa de ser só cobertura
   returning m.id into v_id;
   return v_id;
 end $$;
@@ -457,7 +469,8 @@ begin
           public.meu_perfil_id(), public.ponto_nome_autor())
   on conflict (funcionario_id, data) do update set
     membro_id = excluded.membro_id, status = excluded.status, chegada = excluded.chegada, motivo = excluded.motivo,
-    criado_por = excluded.criado_por, criado_por_nome = excluded.criado_por_nome
+    criado_por = excluded.criado_por, criado_por_nome = excluded.criado_por_nome,
+    substituto_id = null, cobrindo_id = null
   returning a.id into v_id;
   perform public.escala_sincronizar_abono(v_id);
 end $$;
@@ -638,7 +651,8 @@ begin
              || public.escala_funcionarios_dos_setores(
                   (select coalesce(array_agg(distinct m.setor_id), '{}') from public.escala_membros m where m.funcionario_id = any (v_lista)))
              || v_lista;
-  delete from public.escala_membros where setor_id = p_setor and not (funcionario_id = any (v_lista));
+  -- quem só cobre (cobertura) não vem na lista da equipe e continua no setor
+  delete from public.escala_membros where setor_id = p_setor and not cobertura and not (funcionario_id = any (v_lista));
   update public.escala_membros set caminho = null, posicao = null where setor_id = p_setor;
   for x in select * from jsonb_array_elements(p_membros) loop
     i := i + 1;
@@ -799,6 +813,71 @@ begin
 end $$;
 comment on function public.escala_ajustar(uuid, date, text, time, text) is '[api] Define o estado de um dia da escala (status/chegada) e reapura.';
 
+-- Cobertura: p_substituto cobre p_funcionario nos dias (só os dias em que o titular trabalha; os outros são pulados).
+-- Quem não está na escala entra no setor do titular como cobertura. p_substituto null desfaz a cobertura dos dias.
+-- Devolve quantos dias mudaram.
+create or replace function public.escala_substituir(p_funcionario uuid, p_datas date[], p_substituto uuid default null)
+returns int language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare
+  m public.escala_membros; s public.escala_membros; f public.funcionarios; c record; d date; v_n int := 0;
+  v_nome text; v_antigo uuid; v_afetados uuid[] := array[p_funcionario]; v_ini date; v_fim date;
+begin
+  m := public.escala_membro_para_operar(p_funcionario);
+  if p_datas is null or cardinality(p_datas) = 0 or cardinality(p_datas) > 62 then
+    raise exception 'Informe de 1 a 62 dias' using errcode = '22023';
+  end if;
+  select nome into v_nome from public.funcionarios where id = p_funcionario;
+  if p_substituto is not null then
+    if p_substituto = p_funcionario then raise exception 'Escolha outro funcionário para cobrir' using errcode = '22023'; end if;
+    select * into f from public.funcionarios where id = p_substituto;
+    if not found or f.empresa_id <> m.empresa_id then raise exception 'Funcionário não encontrado' using errcode = 'P0002'; end if;
+    if not f.ativo then raise exception 'Funcionário inativo' using errcode = '22023'; end if;
+    select * into s from public.escala_membros where funcionario_id = p_substituto;
+    if not found then
+      insert into public.escala_membros (empresa_id, setor_id, funcionario_id, folgas_base, cobertura, ordem)
+      values (m.empresa_id, m.setor_id, p_substituto, '{}', true,
+              (select coalesce(max(x.ordem), 0) + 1 from public.escala_membros x where x.setor_id = m.setor_id))
+      returning * into s;
+    end if;
+    v_afetados := v_afetados || p_substituto;
+  end if;
+  select min(x), max(x) into v_ini, v_fim from unnest(p_datas) x;
+  foreach d in array (select array_agg(distinct x order by x) from unnest(p_datas) x where x is not null) loop
+    perform public.escala_validar_data(m.empresa_id, d);
+    -- quem cobria antes (se houver) volta ao automático nesse dia
+    select a.substituto_id into v_antigo from public.escala_ajustes a where a.funcionario_id = p_funcionario and a.data = d;
+    if v_antigo is not null and v_antigo is distinct from p_substituto then
+      delete from public.escala_ajustes a where a.funcionario_id = v_antigo and a.data = d and a.cobrindo_id = p_funcionario;
+      v_afetados := v_afetados || v_antigo;
+    end if;
+    if p_substituto is null then
+      if v_antigo is not null then
+        delete from public.escala_ajustes a where a.funcionario_id = p_funcionario and a.data = d;
+        v_n := v_n + 1;
+      end if;
+      continue;
+    end if;
+    if v_antigo is null then
+      select * into c from public.escala_calcular(m.empresa_id, d, d, p_funcionario) x;
+      continue when c.status is distinct from 'trabalha';
+    else
+      -- dia já coberto (titular está de folga pelo ajuste): vale o horário do automático do titular
+      select * into c from public.escala_calcular(m.empresa_id, d, d, p_funcionario) x;
+      c.chegada := coalesce((select a.chegada from public.escala_ajustes a where a.funcionario_id = v_antigo and a.data = d), c.chegada);
+    end if;
+    perform public.escala_checar_falta(p_funcionario, d);
+    perform public.escala_gravar_dia(m.id, d, 'folga', null, 'Coberto por ' || f.nome);
+    update public.escala_ajustes set substituto_id = p_substituto where funcionario_id = p_funcionario and data = d;
+    perform public.escala_gravar_dia(s.id, d, 'trabalha', coalesce(c.chegada, m.chegada_padrao), 'No lugar de ' || v_nome);
+    update public.escala_ajustes set cobrindo_id = p_funcionario where funcionario_id = p_substituto and data = d;
+    v_n := v_n + 1;
+  end loop;
+  perform public.escala_reapurar(m.empresa_id, v_afetados, v_ini, v_fim);
+  return v_n;
+end $$;
+comment on function public.escala_substituir(uuid, date[], uuid) is
+  '[api] Outro funcionário cobre o titular nos dias (titular de folga, quem cobre no horário dele); null desfaz (G A M).';
+
 create or replace function public.escala_ajustar_periodo(p_funcionario uuid, p_inicio date, p_fim date, p_status text,
                                                          p_motivo text default null)
 returns int language plpgsql security definer set search_path = public, extensions, pg_temp as $$
@@ -935,7 +1014,8 @@ begin
                    select jsonb_agg(jsonb_build_object(
                             'membro_id', m.id, 'funcionario_id', m.funcionario_id, 'nome', m.nome, 'cargo', m.cargo,
                             'chegada_padrao', public.escala_hora(m.chegada_padrao), 'folgas_base', to_jsonb(m.folgas_base),
-                            'caminho', m.caminho, 'posicao', m.posicao, 'folga_fixa', m.caminho is null,
+                            'caminho', m.caminho, 'posicao', m.posicao, 'folga_fixa', m.caminho is null and not m.cobertura,
+                            'cobertura', m.cobertura,
                             'area', public.escala_area(s.id, m.caminho, v_ini),
                             'trabalha', (select count(*) from calc c where c.funcionario_id = m.funcionario_id and c.status = 'trabalha'),
                             'folgas', (select count(*) from calc c where c.funcionario_id = m.funcionario_id and c.status = 'folga'),
@@ -946,8 +1026,11 @@ begin
                               select jsonb_agg(jsonb_build_object(
                                        'data', dd.d, 'status', coalesce(c.status, 'fora'), 'origem', coalesce(c.origem, 'auto'),
                                        'chegada', public.escala_hora(c.chegada), 'ajustado', coalesce(c.ajustado, false),
-                                       'motivo', case when v_motivo then c.motivo end, 'falta', fal.tipo) order by dd.d)
+                                       'motivo', case when v_motivo then c.motivo end, 'falta', fal.tipo,
+                                       'substituto', fs.nome, 'substituto_id', aj2.substituto_id) order by dd.d)
                                 from dias dd left join calc c on c.funcionario_id = m.funcionario_id and c.data = dd.d
+                                left join public.escala_ajustes aj2 on aj2.funcionario_id = m.funcionario_id and aj2.data = dd.d
+                                left join public.funcionarios fs on fs.id = aj2.substituto_id
                                 left join fal on fal.funcionario_id = m.funcionario_id and fal.data = dd.d), '[]'))
                           order by m.ordem, m.nome collate "C", m.id)
                      from mem m where m.setor_id = s.id), '[]'),
@@ -981,6 +1064,7 @@ begin
                                     and a.k = (((r.k + v_w + coalesce(v_cfg.fase, 0) + r.fase_setor) % r.n) + r.n) % r.n) end,
                       r.folgas_base) as folgas_semana
         from r join public.funcionarios f on f.id = r.funcionario_id join public.escala_membros m on m.id = r.id
+       where not m.cobertura
     ),
     wd as (select generate_series(0, 6) as d)
     select jsonb_build_object(

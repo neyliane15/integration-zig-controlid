@@ -287,6 +287,54 @@ set local statement_timeout = 0;
 
 -- ------------------------------------------------------------------ remover membro / reordenar
 select teste.como('es.ger.a@teste.local');
+-- cobertura: Zeca (fora da escala) cobre o 302 na semana de 16 a 22/11; desfazer volta tudo
+select teste.como_dono();
+insert into public.funcionarios (id, empresa_id, nome, cargo, data_admissao)
+values ('e7600000-0000-4000-8000-000000000399', 'e7600000-0000-4000-8000-00000000000a', 'Zeca Cobertura', 'Garçom', '2026-01-01');
+select teste.como('es.ger.a@teste.local');
+create temp table cob_antes on commit drop as
+  select d::date as data, pg_temp.dia('e7600000-0000-4000-8000-000000000302', d::date) as j
+    from generate_series('2026-11-16'::date, '2026-11-22'::date, interval '1 day') d;
+create temp table cob_n on commit drop as
+  select public.escala_substituir('e7600000-0000-4000-8000-000000000302',
+    (select array_agg(data order by data) from cob_antes), 'e7600000-0000-4000-8000-000000000399') as n;
+select teste.ok('cobertura: só os dias em que o titular trabalhava; Zeca entra no setor como cobertura',
+  (select n from cob_n) = (select count(*) from cob_antes where j ->> 'status' = 'trabalha') and (select n from cob_n) > 0
+  and (select (cobertura, setor_id) = (true, (select setor_id from public.escala_membros where funcionario_id = 'e7600000-0000-4000-8000-000000000302'))
+         from public.escala_membros where funcionario_id = 'e7600000-0000-4000-8000-000000000399'));
+select teste.ok('cobertura: titular de folga, Zeca trabalha no horário dele; nos outros dias Zeca fica fora',
+  not exists (select 1 from cob_antes a
+               where (a.j ->> 'status' = 'trabalha'
+                      and not (pg_temp.dia('e7600000-0000-4000-8000-000000000302', a.data) ->> 'status' = 'folga'
+                               and pg_temp.dia('e7600000-0000-4000-8000-000000000399', a.data) ->> 'status' = 'trabalha'
+                               and pg_temp.dia('e7600000-0000-4000-8000-000000000399', a.data) -> 'chegada' = a.j -> 'chegada'))
+                  or (a.j ->> 'status' <> 'trabalha'
+                      and pg_temp.dia('e7600000-0000-4000-8000-000000000399', a.data) ->> 'status' <> 'fora')));
+select teste.ok('escala do mês mostra quem cobre o dia e a linha de cobertura',
+  (select x ->> 'substituto' from jsonb_array_elements(public.escala_mes('2026-11') -> 'setores') st,
+          jsonb_array_elements(st -> 'membros') m, jsonb_array_elements(m -> 'dias') x
+    where m ->> 'funcionario_id' = 'e7600000-0000-4000-8000-000000000302'
+      and x ->> 'data' = (select min(data)::text from cob_antes where j ->> 'status' = 'trabalha')) = 'Zeca Cobertura'
+  and (select m ->> 'cobertura' from jsonb_array_elements(public.escala_mes('2026-11') -> 'setores') st, jsonb_array_elements(st -> 'membros') m
+        where m ->> 'funcionario_id' = 'e7600000-0000-4000-8000-000000000399') = 'true');
+select public.escala_definir_membros((select setor_id from public.escala_membros where funcionario_id = 'e7600000-0000-4000-8000-000000000302'),
+  (select jsonb_agg(jsonb_build_object('funcionario_id', m.funcionario_id, 'folgas_base', to_jsonb(m.folgas_base),
+                                        'chegada_padrao', m.chegada_padrao, 'caminho', m.caminho, 'posicao', m.posicao) order by m.ordem)
+     from public.escala_membros m
+    where m.setor_id = (select setor_id from public.escala_membros where funcionario_id = 'e7600000-0000-4000-8000-000000000302')
+      and not m.cobertura));
+select teste.ok('salvar a equipe do setor não apaga quem só cobre',
+  exists (select 1 from public.escala_membros where funcionario_id = 'e7600000-0000-4000-8000-000000000399' and cobertura));
+select teste.ok('semana base não mostra quem só cobre',
+  not exists (select 1 from jsonb_array_elements(public.escala_semana('2026-11-16') -> 'setores') st, jsonb_array_elements(st -> 'membros') m
+               where m ->> 'funcionario_id' = 'e7600000-0000-4000-8000-000000000399'));
+select teste.erro('cobrir a si mesmo', $$select public.escala_substituir('e7600000-0000-4000-8000-000000000302', array['2026-11-16'::date], 'e7600000-0000-4000-8000-000000000302')$$,
+  'Escolha outro funcionário para cobrir', '22023');
+select public.escala_substituir('e7600000-0000-4000-8000-000000000302', (select array_agg(data) from cob_antes), null);
+select teste.ok('desfazer cobertura: dias voltam ao automático',
+  not exists (select 1 from cob_antes a where pg_temp.dia('e7600000-0000-4000-8000-000000000302', a.data) ->> 'status' <> a.j ->> 'status'
+                                           or pg_temp.dia('e7600000-0000-4000-8000-000000000399', a.data) ->> 'status' <> 'fora'));
+select public.escala_remover_membro('e7600000-0000-4000-8000-000000000399');
 select public.escala_definir_membros((select id from ex where nome = 'salao'), '[
   {"funcionario_id":"e7600000-0000-4000-8000-000000000302","folgas_base":[2,3],"caminho":1,"posicao":1},
   {"funcionario_id":"e7600000-0000-4000-8000-000000000301","folgas_base":[2,3],"caminho":1,"posicao":2},
