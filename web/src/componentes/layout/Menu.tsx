@@ -18,6 +18,8 @@ import {
   PlugZap,
   Receipt,
   Settings,
+  Wrench,
+  ChartColumnBig,
   UserCog,
   Users,
 } from 'lucide-react'
@@ -48,6 +50,8 @@ export const ITENS_MENU: ItemMenu[] = [
   { rotulo: 'Comissões', para: '/comissoes', icone: Coins, grupo: 'Loja', permitir: podeVerComissoes },
   { rotulo: 'Extras', para: '/extras', icone: HandCoins, grupo: 'Loja', permitir: podeOperar },
   { rotulo: 'Tarefas', para: '/tarefas', icone: ListChecks, grupo: 'Loja', permitir: todos, atalho: true },
+  { rotulo: 'Manutenção', para: '/manutencao', icone: Wrench, grupo: 'Loja', permitir: todos },
+  { rotulo: 'Desempenho', para: '/desempenho', icone: ChartColumnBig, grupo: 'Loja', permitir: podeOperar },
   { rotulo: 'Integrações', para: '/integracoes', icone: PlugZap, grupo: 'Ajustes', permitir: podeOperar },
   { rotulo: 'Configurações', para: '/configuracoes', icone: Settings, grupo: 'Ajustes', permitir: podeOperar },
   { rotulo: 'Usuários', para: '/usuarios', icone: UserCog, grupo: 'Ajustes', permitir: podeAdministrar },

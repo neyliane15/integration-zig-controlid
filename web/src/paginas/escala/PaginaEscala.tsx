@@ -1,5 +1,5 @@
 /**
- * /escala (`?aba=geral|mes|equipe|s-<setorId>&mes=AAAA-MM`) — escala rotativa 5x2 (adendo escala v2), réplica do modelo do
+ * /escala (`?aba=dia|geral|mes|equipe|s-<setorId>&mes=AAAA-MM`; padrão: dia) — escala rotativa 5x2 (adendo escala v2), réplica do modelo do
  * cliente (docs/referencias/escala-macaw-v3.html) com os funcionários cadastrados. L G A M veem; G A M editam.
  * Não depende de ponto nem de integração (§S.6).
  */
@@ -29,6 +29,7 @@ import { podeOperar } from "@/lib/permissoes";
 import { AbaGeral, AbaSetor } from "./AbaSemana";
 import { AbaEquipe } from "./AbaEquipe";
 import { AbaMes } from "./AbaMes";
+import { AbaDia } from "./AbaDia";
 
 export function PaginaEscala() {
   const { hoje } = useContextoEmpresa();
@@ -50,9 +51,9 @@ export function PaginaEscala() {
   };
 
   const setores = semana.data?.setores ?? [];
-  const ids = ["geral", ...setores.map((s) => `s-${s.id}`), "equipe", "mes"];
-  const pedida = params.get("aba") ?? "geral";
-  const aba = ids.includes(pedida) ? pedida : "geral";
+  const ids = ["dia", "geral", ...setores.map((s) => `s-${s.id}`), "equipe", "mes"];
+  const pedida = params.get("aba") ?? "dia";
+  const aba = ids.includes(pedida) ? pedida : "dia";
   const vazia = !!semana.data && setores.length === 0;
 
   return (
@@ -64,7 +65,7 @@ export function PaginaEscala() {
             Escala <span className="titulo-italico">5x2 do mês</span>
           </>
         }
-        subtitulo="Folgas por setor com rodízio semanal automático. Clique na escala do mês para ajustar um dia."
+        subtitulo="Na aba Dia, troque pessoas e horários do dia e baixe o PDF para imprimir. As folgas seguem o rodízio semanal automático."
       />
       {semana.isLoading ? (
         <Carregando texto="Carregando a escala…" />
@@ -79,7 +80,8 @@ export function PaginaEscala() {
         <>
           <Abas<string>
             abas={[
-              { id: "geral", rotulo: "Geral" },
+              { id: "dia", rotulo: "Dia" },
+              { id: "geral", rotulo: "Semana" },
               ...setores.map((s) => ({ id: `s-${s.id}`, rotulo: s.nome })),
               {
                 id: "equipe",
@@ -91,6 +93,7 @@ export function PaginaEscala() {
             aoMudar={(a) => mudar({ aba: a })}
           />
           <div className="mt-5 min-w-0">
+            {aba === "dia" && <AbaDia hoje={hoje} editar={editar} />}
             {aba === "geral" && semana.data && (
               <AbaGeral
                 semana={semana.data}

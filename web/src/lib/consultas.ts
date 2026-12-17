@@ -9,6 +9,7 @@ type Id = string | null | undefined
 
 export const chaves = {
   painel: (empresaId: Id) => ['painel', empresaId ?? null] as const,
+  manutencoes: (empresaId: Id) => ['manutencoes', empresaId ?? null] as const,
   funcionarios: (empresaId: Id) => ['funcionarios', empresaId ?? null] as const,
   funcionario: (id: Id) => ['funcionario', id ?? null] as const,
   jornadas: (empresaId: Id) => ['jornadas', empresaId ?? null] as const,
@@ -84,6 +85,7 @@ export type FamiliaConsulta =
   | 'escala-mes'
   | 'escala-semana'
   | 'faltas'
+  | 'manutencoes'
 
 /** Invalida famílias inteiras (qualquer empresa/parâmetro). */
 export function invalidar(qc: QueryClient, ...familias: FamiliaConsulta[]): Promise<void> {

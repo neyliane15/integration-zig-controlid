@@ -61,7 +61,7 @@ export async function prepararArquivos(arquivos: File[]): Promise<{ prontos: Arq
 }
 
 // ------------------------------------------------------------------ seletor
-function SeletorArquivos({ aoEscolher, desabilitado, compacto }: { aoEscolher(f: File[]): void; desabilitado?: boolean; compacto?: boolean }) {
+export function SeletorArquivos({ aoEscolher, desabilitado, compacto }: { aoEscolher(f: File[]): void; desabilitado?: boolean; compacto?: boolean }) {
   const camera = useRef<HTMLInputElement>(null)
   const arquivo = useRef<HTMLInputElement>(null)
   const id = useId()

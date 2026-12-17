@@ -75,6 +75,13 @@ begin
     (ana, public.dia_de_trabalho_atual(a) - 50, a, 440),
     (paolo, public.dia_de_trabalho_atual(b) - 50, b, 440)
   on conflict (funcionario_id, data) do nothing;
+  -- manutenção com nota: direto na tabela
+  insert into public.manutencoes (id, empresa_id, titulo, localizacao) values
+    ('a9600000-0000-4000-8000-00000000000a', a, 'Iso A', 'Cozinha'),
+    ('a9600000-0000-4000-8000-00000000000b', b, 'Iso B', 'Salão')
+  on conflict do nothing;
+  insert into public.manutencao_notas (empresa_id, manutencao_id, valor_centavos) values
+    (a, 'a9600000-0000-4000-8000-00000000000a', 100), (b, 'a9600000-0000-4000-8000-00000000000b', 200);
   -- dia de comissão marcado à mão: direto na tabela, nos fechamentos da carga demo
   insert into public.comissao_presenca_manual (fechamento_id, empresa_id, funcionario_id, data, presente)
   select fc.id, fc.empresa_id, x.f, fc.data_inicio, false
