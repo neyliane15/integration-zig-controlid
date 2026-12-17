@@ -109,6 +109,18 @@ select teste.ok('escala_mes: caminho na ordem das posições', (select s -> 'cam
 select teste.ok('consultas_escala_periodo: Chef em nov/2026 = 25 trabalhando, 4 folgas',
   (select (trabalha, folgas, banco_horas, ferias) = (25, 4, 0, 0) from public.consultas_escala_periodo('2026-11-01', '2026-11-30')
     where funcionario_id = 'e7600000-0000-4000-8000-000000000305'));
+create function pg_temp.alertas(p_func uuid) returns jsonb language sql as $$
+  select m -> 'alertas' from jsonb_array_elements(public.escala_mes('2026-11', 'e7600000-0000-4000-8000-00000000000a') -> 'setores') s,
+         jsonb_array_elements(s -> 'membros') m where (m ->> 'funcionario_id')::uuid = p_func $$;
+select teste.ok('alerta amarelo: Chef trabalha todos os domingos (3+ domingos seguidos sem folga)',
+  (select array_agg(a ->> 'nivel') from jsonb_array_elements(pg_temp.alertas('e7600000-0000-4000-8000-000000000305')) a) = array['amarelo']);
+select public.escala_ajustar('e7600000-0000-4000-8000-000000000305', '2026-11-12', 'trabalha');
+select teste.ok('alerta vermelho: trabalhar na folga fixa de 12/11 faz 13 dias seguidos sem folga',
+  (select a ->> 'texto' from jsonb_array_elements(pg_temp.alertas('e7600000-0000-4000-8000-000000000305')) a where a ->> 'nivel' = 'vermelho')
+    like '13 dias seguidos sem folga (06/11 a 18/11)%');
+select public.escala_ajustar('e7600000-0000-4000-8000-000000000305', '2026-11-12', null);
+select teste.ok('sem o ajuste, o vermelho some', not exists (select 1 from jsonb_array_elements(pg_temp.alertas('e7600000-0000-4000-8000-000000000305')) a
+  where a ->> 'nivel' = 'vermelho'));
 select teste.ok('escala_mes: contagens do mês do Chef', (select (m ->> 'trabalha', m ->> 'folgas', m ->> 'folga_fixa') = ('25', '4', 'true')
   from jsonb_array_elements(public.escala_mes('2026-11') -> 'setores') s, jsonb_array_elements(s -> 'membros') m where s ->> 'nome' = 'Cozinha'));
 select teste.erro('mês inválido', $$select public.escala_mes('2026-13')$$, 'Mês inválido (use AAAA-MM)', '22023');

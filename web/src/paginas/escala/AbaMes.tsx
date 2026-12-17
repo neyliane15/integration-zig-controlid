@@ -15,14 +15,17 @@ import {
 } from "react";
 import clsx from "clsx";
 import {
+  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   ClipboardCopy,
   FileDown,
   FileUp,
+  Plus,
   Repeat,
   UserX,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Botao,
   Cartao,
@@ -45,6 +48,8 @@ import {
   useAjustarDia,
   useEscalaMes,
   useSubstituir,
+  useSalvarMembro,
+  useAdicionarFuncionarioEscala,
   useTrocarFolga,
 } from "@/consultas/escala";
 import {
@@ -72,7 +77,8 @@ import {
   textoCelula,
 } from "@/lib/escala";
 import { formatarData, normalizar, somarDias } from "@/lib/formato";
-import { useFuncionarios } from "@/consultas/funcionarios";
+import { useFuncionarios, useSalvarFuncionario } from "@/consultas/funcionarios";
+import { invalidar } from "@/lib/consultas";
 
 interface Selecionada {
   funcionarioId: string;
@@ -162,6 +168,10 @@ export function AbaMes({
   const ajustar = useAjustarDia();
   const substituir = useSubstituir();
   const funcionarios = useFuncionarios();
+  const salvarFuncionario = useSalvarFuncionario();
+  const salvarMembro = useSalvarMembro();
+  const adicionarNovo = useAdicionarFuncionarioEscala();
+  const qc = useQueryClient();
   const [faixa, setFaixa] = useState<Faixa | null>(null);
   const arrastando = useRef(false);
   useEffect(() => {
@@ -419,6 +429,40 @@ export function AbaMes({
       }
     }
     return confirmarTexto(setor, membro, j, texto);
+  }
+
+  /** renomear direto na grade: muda o cadastro (vale para ponto, comissão, Zig… em todo o sistema) */
+  function renomear(membro: EscalaMembroMes, nome: string) {
+    const novo = nome.trim();
+    if (!novo || novo === membro.nome) return;
+    salvarFuncionario.mutate(
+      { id: membro.funcionario_id, dados: { nome: novo } },
+      {
+        onSuccess: () => {
+          void invalidar(qc, "escala-mes", "escala-semana");
+          avisos.sucesso(`${membro.nome} agora é ${novo}`);
+        },
+        onError: (e) => avisos.erro(e),
+      },
+    );
+  }
+
+  /** nova linha no setor: funcionário já cadastrado (fora da escala) ou um nome novo (cria o cadastro) */
+  function adicionarLinha(setor: EscalaSetorMes, texto: string) {
+    const nome = texto.trim();
+    if (!nome || !m) return;
+    const naEscala = new Map(m.setores.flatMap((st) => st.membros.map((x) => [x.funcionario_id, st.nome] as const)));
+    const q = normalizar(nome);
+    const existente = (funcionarios.data ?? []).find((f) => f.ativo && normalizar(f.nome) === q);
+    const dados = { folgasBase: [] as number[], chegadaPadrao: null, caminho: null, posicao: null };
+    const pronto = { onSuccess: () => avisos.sucesso(`${nome} entrou no ${setor.nome}. Marque as folgas (F) na grade.`), onError: (e: unknown) => avisos.erro(e) };
+    if (existente) {
+      const onde = naEscala.get(existente.id);
+      if (onde) return avisos.erro(`${existente.nome} já está na escala (${onde}).`);
+      salvarMembro.mutate({ setorId: setor.id, funcionarioId: existente.id, dados }, pronto);
+    } else {
+      adicionarNovo.mutate({ setorId: setor.id, nome, cargo: null, dados }, pronto);
+    }
   }
 
   const grade: Grade = {
@@ -701,9 +745,24 @@ export function AbaMes({
                           setSel({ funcionarioId: x.funcionario_id, data })
                         }
                         aoConfirmar={(j, t) => confirmarCelula(s, x, inicio + k, j, t)}
+                        aoRenomear={(nome) => renomear(x, nome)}
                         tabela={tabela}
                       />
                     )),
+                    ...(editar
+                      ? [
+                          <LinhaNova
+                            key={`novo-${s.id}`}
+                            setor={s}
+                            colunas={m.dias.length}
+                            sugestoes={(funcionarios.data ?? [])
+                              .filter((f) => f.ativo && !m.setores.some((st) => st.membros.some((x) => x.funcionario_id === f.id)))
+                              .map((f) => f.nome)}
+                            ocupado={salvarMembro.isPending || adicionarNovo.isPending}
+                            aoAdicionar={(t) => adicionarLinha(s, t)}
+                          />,
+                        ]
+                      : []),
                   ];
                 })}
                 <tr className="font-bold text-ouro-claro">
@@ -728,6 +787,7 @@ export function AbaMes({
             </table>
             </GradeCtx.Provider>
           </div>
+          <ResumoAlertas mes={m} />
           <div ref={legenda}>
             <Legenda />
           </div>
@@ -767,9 +827,11 @@ function LinhaMembro({
   selecionada,
   aoSelecionar,
   aoConfirmar,
+  aoRenomear,
   tabela,
 }: {
   membro: EscalaMembroMes;
+  aoRenomear(nome: string): void;
   /** área do mês (rodízio de área) */
   area?: string | null;
   /** linhas alternadas em dois tons (como "formatar como tabela" do Excel) */
@@ -784,16 +846,42 @@ function LinhaMembro({
   aoConfirmar(j: number, texto: string): boolean;
   tabela: React.RefObject<HTMLDivElement | null>;
 }) {
+  const alertas = membro.alertas ?? [];
+  const nivel = alertas.some((a) => a.nivel === "vermelho") ? "vermelho" : alertas.length ? "amarelo" : null;
+  const [nome, setNome] = useState(membro.nome);
+  useEffect(() => setNome(membro.nome), [membro.nome]);
   return (
     <tr className={listrada ? "bg-linha-listrada" : "bg-cartao"} data-listrada={listrada ? "1" : undefined}>
       <td
         className={clsx(
-          "sticky left-0 z-10 max-w-[190px] min-w-[118px] truncate border-b border-borda px-2 py-1 text-xs font-semibold text-creme",
+          "sticky left-0 z-10 max-w-[150px] min-w-[118px] truncate border-b sm:max-w-[220px] sm:min-w-[150px] border-borda px-2 py-1 text-xs font-semibold text-creme",
           listrada ? "bg-linha-listrada" : "bg-cartao",
+          nivel === "vermelho" && "bg-perigo/20! text-perigo!",
+          nivel === "amarelo" && "bg-alerta/20! text-alerta!",
         )}
-        title={area ? `${membro.nome} · ${area}` : membro.nome}
+        title={[area ? `${membro.nome} · ${area}` : membro.nome, ...alertas.map((a) => `⚠ ${a.texto}`)].join("\n")}
+        data-alerta={nivel ?? undefined}
       >
-        {membro.nome}
+        {nivel && <AlertTriangle aria-label={nivel === "vermelho" ? "Alerta vermelho da lei trabalhista" : "Alerta amarelo da lei trabalhista"} className="mr-1 inline size-3.5 align-[-2px]" />}
+        {editar ? (
+          <input
+            aria-label={`Nome de ${membro.nome}`}
+            value={nome}
+            maxLength={120}
+            onChange={(e) => setNome(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key === "Escape") {
+                setNome(membro.nome);
+                e.currentTarget.blur();
+              }
+            }}
+            onBlur={() => (nome.trim() ? aoRenomear(nome) : setNome(membro.nome))}
+            className="w-[84px] rounded-sm border-0 bg-transparent px-0.5 py-0.5 font-semibold sm:w-[110px] text-inherit outline-none focus:bg-entrada focus:outline-2 focus:outline-ouro"
+          />
+        ) : (
+          membro.nome
+        )}
         {membro.cobertura && (
           <small className="ml-1 rounded bg-info/15 px-1 text-[10px] font-semibold text-info" title="Entrou na escala para cobrir outras pessoas">
             cobertura
@@ -1487,6 +1575,82 @@ function PainelDia({
       <p className="mt-1.5 text-xs text-lavanda">
         Com outra pessoa: as duas trocam o que fazem neste dia (e no outro dia,
         se informado). Sem pessoa: a folga muda para o outro dia.
+      </p>
+    </div>
+  );
+}
+
+/** Linha "nova pessoa" no fim do setor: escreva o nome (cadastrado ou novo) e Enter. */
+function LinhaNova({
+  setor,
+  colunas,
+  sugestoes,
+  ocupado,
+  aoAdicionar,
+}: {
+  setor: EscalaSetorMes;
+  colunas: number;
+  sugestoes: string[];
+  ocupado: boolean;
+  aoAdicionar(nome: string): void;
+}) {
+  const [nome, setNome] = useState("");
+  const lista = `novos-${setor.id}`;
+  return (
+    <tr data-teste="linha-nova">
+      <td className="sticky left-0 z-10 border-b border-borda bg-cartao px-2 py-1">
+        <span className="flex items-center gap-1 text-xs text-lavanda">
+          <Plus aria-hidden className="size-3.5 shrink-0" />
+          <input
+            aria-label={`Adicionar pessoa ao ${setor.nome}`}
+            list={lista}
+            value={nome}
+            disabled={ocupado}
+            placeholder="Adicionar pessoa"
+            maxLength={120}
+            onChange={(e) => setNome(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && nome.trim()) {
+                aoAdicionar(nome);
+                setNome("");
+              }
+            }}
+            className="w-[96px] rounded-sm border-0 bg-transparent px-0.5 py-0.5 text-xs sm:w-[130px] text-creme outline-none placeholder:text-lavanda focus:bg-entrada focus:outline-2 focus:outline-ouro"
+          />
+          <datalist id={lista}>
+            {sugestoes.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
+        </span>
+      </td>
+      <td colSpan={colunas + 1} className="border-b border-borda bg-cartao px-2 text-[10px] text-lavanda">
+        Nome de um funcionário (ou um nome novo) e Enter: a pessoa entra no {setor.nome} trabalhando todos os dias; marque as folgas na grade.
+      </td>
+    </tr>
+  );
+}
+
+/** Lista dos alertas da lei trabalhista do mês, abaixo da grade. */
+function ResumoAlertas({ mes }: { mes: EscalaMes }) {
+  const itens = mes.setores.flatMap((s) => s.membros.flatMap((m) => (m.alertas ?? []).map((a) => ({ nome: m.nome, setor: s.nome, ...a }))));
+  if (!itens.length) return null;
+  itens.sort((a, b) => (a.nivel === b.nivel ? a.nome.localeCompare(b.nome, "pt-BR") : a.nivel === "vermelho" ? -1 : 1));
+  return (
+    <div className="mt-3 rounded-entrada border border-borda p-3" data-teste="alertas-lei" role="status">
+      <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-creme">
+        <AlertTriangle aria-hidden className="size-4 text-alerta" /> Alertas da lei trabalhista ({itens.length})
+      </p>
+      <ul className="flex flex-col gap-1.5 text-xs">
+        {itens.map((a, i) => (
+          <li key={i} className={clsx("rounded px-2 py-1", a.nivel === "vermelho" ? "bg-perigo/15 text-perigo" : "bg-alerta/15 text-alerta")}>
+            <b>{a.nome}</b> ({a.setor}): {a.texto}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-[11px] text-lavanda">
+        Vermelho: 7 ou mais dias seguidos sem folga. Amarelo: 3 ou mais domingos seguidos sem folga. A escala só tem a hora de chegada,
+        então intervalo entre jornadas (11 h) e horas por dia não são verificados aqui.
       </p>
     </div>
   );
