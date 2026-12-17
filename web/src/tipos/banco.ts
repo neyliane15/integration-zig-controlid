@@ -1182,6 +1182,41 @@ export interface LinhaConsultaEscalaPeriodo {
   ferias: number
 }
 
+// ------------------------------------------------------------------ manutenção
+export type PrioridadeManutencao = 'baixa' | 'media' | 'alta' | 'urgente'
+export type StatusManutencao = 'planejada' | 'em_andamento' | 'concluida' | 'cancelada'
+
+/** Nota fiscal da manutenção (valor; arquivo opcional no Storage). */
+export interface NotaManutencao {
+  id: Uuid
+  valor_centavos: Centavos
+  descricao: string | null
+  data: DataISO | null
+  caminho: string | null
+  nome_arquivo: string | null
+  criado_em: InstanteISO
+}
+
+/** Item de `manutencoes_listar`. */
+export interface Manutencao {
+  id: Uuid
+  titulo: string
+  descricao: string | null
+  localizacao: string
+  /** preço médio do material (orçamento) */
+  orcamento_centavos: Centavos
+  prioridade: PrioridadeManutencao
+  status: StatusManutencao
+  data_inicio: DataISO | null
+  data_fim: DataISO | null
+  criado_por_nome: string | null
+  criado_em: InstanteISO
+  atualizado_em: InstanteISO
+  /** soma das notas */
+  gasto_centavos: Centavos
+  notas: NotaManutencao[]
+}
+
 export interface PainelDoDia {
   empresa_id: Uuid
   dia_trabalho: DataISO
@@ -1533,6 +1568,35 @@ export interface Rpcs {
   ocorrencias_contagem: { args: { p_funcionario?: Uuid | null; p_empresa?: Uuid | null }; retorno: ContagemOcorrencias[] }
   ocorrencias_resumo: { args: { p_dias?: number; p_empresa?: Uuid | null }; retorno: ResumoOcorrencias }
   consultas_ponto_resumo: { args: { p_inicio: DataISO; p_fim: DataISO; p_empresa?: Uuid | null }; retorno: LinhaConsultaPonto[] }
+  manutencoes_listar: { args: { p_empresa?: Uuid | null }; retorno: Manutencao[] }
+  manutencao_salvar: {
+    args: {
+      p_titulo: string
+      p_localizacao: string
+      p_orcamento_centavos: number
+      p_prioridade: PrioridadeManutencao
+      p_status: StatusManutencao
+      p_data_inicio: DataISO | null
+      p_data_fim: DataISO | null
+      p_descricao?: string | null
+      p_manutencao?: Uuid | null
+      p_empresa?: Uuid | null
+    }
+    retorno: Uuid
+  }
+  manutencao_excluir: { args: { p_manutencao: Uuid }; retorno: string[] }
+  manutencao_adicionar_nota: {
+    args: {
+      p_manutencao: Uuid
+      p_valor_centavos: number
+      p_descricao?: string | null
+      p_data?: DataISO | null
+      p_caminho?: string | null
+      p_nome_arquivo?: string | null
+    }
+    retorno: Uuid
+  }
+  manutencao_remover_nota: { args: { p_nota: Uuid }; retorno: string | null }
   consultas_escala_dia: { args: { p_data: DataISO; p_empresa?: Uuid | null }; retorno: LinhaConsultaEscala[] }
   consultas_escala_periodo: { args: { p_inicio: DataISO; p_fim: DataISO; p_empresa?: Uuid | null }; retorno: LinhaConsultaEscalaPeriodo[] }
   ocorrencias_ponto: {

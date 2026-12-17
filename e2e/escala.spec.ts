@@ -42,8 +42,8 @@ test("leitura vê a escala do mês da demonstração, sem editar", async ({
     page.getByRole("button", { name: "Folga", exact: true }),
   ).toHaveCount(0);
   await semRolagemHorizontal(page);
-  // aba geral e de setor
-  await abrirAba(page, "Geral");
+  // aba semana (geral) e de setor
+  await abrirAba(page, "Semana");
   await expect(page.getByRole("cell", { name: "Todos" })).toBeVisible();
   await abrirAba(page, "Salão");
   await expect(page.getByText("Caminho a seguir")).toBeVisible();
