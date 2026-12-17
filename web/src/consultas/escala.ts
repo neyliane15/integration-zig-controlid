@@ -221,7 +221,8 @@ const CHAVE_AJUSTE = ["escala-ajustar"] as const;
 function aoTerminarAjuste(qc: QueryClient) {
   // só recarrega quando a última edição em andamento terminar (senão uma resposta velha apagaria a célula digitada)
   if (qc.isMutating({ mutationKey: CHAVE_AJUSTE }) <= 1) {
-    void invalidar(qc, "escala-mes");
+    // a semana e os setores leem a escala real: também recarregam
+    void invalidar(qc, "escala-mes", "escala-semana");
     void invalidarPonto(qc);
   }
 }

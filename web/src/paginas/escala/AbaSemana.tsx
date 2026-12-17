@@ -1,6 +1,6 @@
 /**
  * Abas "Geral" (visão por setor) e "<setor>" (dia → quem trabalha/folga, grade da semana, caminho do rodízio).
- * Fonte: `escala_semana` (regra sem ajustes; semana do dia de trabalho atual).
+ * Fonte: `escala_semana` (semana como está na escala: rodízio + ajustes da Escala do mês + coberturas; semana base = só o rodízio).
  */
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
@@ -157,7 +157,8 @@ export function AbaSetor({
   const folgas = (m: EscalaSetorSemana["membros"][number]) =>
     visao === "semana" ? m.folgas_semana : m.folgas_base;
   const trabalham = setor.membros.filter((m) => !m.folgas_semana.includes(dia));
-  const folgam = setor.membros.filter((m) => m.folgas_semana.includes(dia));
+  // quem só cobre e não trabalha no dia não está "de folga": está fora da escala
+  const folgam = setor.membros.filter((m) => !m.cobertura && m.folgas_semana.includes(dia));
   const dataDia = somarDias(semana.semana_inicio, dia);
 
   return (
@@ -232,8 +233,8 @@ export function AbaSetor({
           </div>
         </div>
         <Dica>
-          Pela regra do rodízio na semana de {rotuloSemana(semana)}; ajustes e
-          férias do dia aparecem na Escala do mês.
+          Semana de {rotuloSemana(semana)} como está na escala: o rodízio com as
+          mudanças feitas na Escala do mês (folgas, férias, BH e coberturas).
         </Dica>
       </Cartao>
 
@@ -281,7 +282,7 @@ export function AbaSetor({
               </tr>
             </thead>
             <tbody>
-              {setor.membros.map((m) => {
+              {setor.membros.filter((m) => visao === "semana" || !m.cobertura).map((m) => {
                 const hl = destaque === m.funcionario_id;
                 return (
                   <tr
@@ -366,7 +367,7 @@ type Caminhos = { caminho: number | null; funcionarios: string[] }[];
 function caminhosDe(setor: EscalaSetorSemana): Caminhos {
   return [
     ...setor.caminhos.map((c) => ({ caminho: c.caminho as number | null, funcionarios: [...c.funcionarios] })),
-    { caminho: null, funcionarios: setor.membros.filter((m) => m.caminho == null).map((m) => m.funcionario_id) },
+    { caminho: null, funcionarios: setor.membros.filter((m) => m.caminho == null && !m.cobertura).map((m) => m.funcionario_id) },
   ];
 }
 
@@ -423,7 +424,8 @@ function CaminhoASeguir({ setor, editar }: { setor: EscalaSetorSemana; editar: b
     try {
       await definir.mutateAsync({
         setorId: setor.id,
-        membros: setor.membros.map((m) => ({
+        // quem só cobre fica fora da lista (continua no setor como cobertura)
+        membros: setor.membros.filter((m) => !m.cobertura).map((m) => ({
           funcionario_id: m.funcionario_id,
           folgas_base: m.folgas_base,
           chegada_padrao: m.chegada_padrao,
