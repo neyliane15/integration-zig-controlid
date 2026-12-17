@@ -15,7 +15,6 @@ import {
 } from "react";
 import clsx from "clsx";
 import {
-  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   ClipboardCopy,
@@ -38,6 +37,7 @@ import {
 } from "@/componentes/ui";
 import { useAvisos } from "@/componentes/avisos";
 import type {
+  AlertaEscala,
   EscalaDiaMembro,
   EscalaMembroMes,
   EscalaMes,
@@ -856,13 +856,17 @@ function LinhaMembro({
         className={clsx(
           "sticky left-0 z-10 max-w-[150px] min-w-[118px] truncate border-b sm:max-w-[220px] sm:min-w-[150px] border-borda px-2 py-1 text-xs font-semibold text-creme",
           listrada ? "bg-linha-listrada" : "bg-cartao",
-          nivel === "vermelho" && "bg-perigo/20! text-perigo!",
-          nivel === "amarelo" && "bg-alerta/20! text-alerta!",
         )}
-        title={[area ? `${membro.nome} · ${area}` : membro.nome, ...alertas.map((a) => `⚠ ${a.texto}`)].join("\n")}
+        title={[area ? `${membro.nome} · ${area}` : membro.nome, ...alertas.map(resumoAlerta)].join("\n")}
         data-alerta={nivel ?? undefined}
       >
-        {nivel && <AlertTriangle aria-label={nivel === "vermelho" ? "Alerta vermelho da lei trabalhista" : "Alerta amarelo da lei trabalhista"} className="mr-1 inline size-3.5 align-[-2px]" />}
+        {nivel && (
+          <span
+            role="img"
+            aria-label={alertas.map(resumoAlerta).join("; ")}
+            className={clsx("mr-1.5 inline-block size-2 rounded-full align-middle", nivel === "vermelho" ? "bg-perigo" : "bg-alerta")}
+          />
+        )}
         {editar ? (
           <input
             aria-label={`Nome de ${membro.nome}`}
@@ -1625,33 +1629,42 @@ function LinhaNova({
         </span>
       </td>
       <td colSpan={colunas + 1} className="border-b border-borda bg-cartao px-2 text-[10px] text-lavanda">
-        Nome de um funcionário (ou um nome novo) e Enter: a pessoa entra no {setor.nome} trabalhando todos os dias; marque as folgas na grade.
+        Digite o nome e Enter.
       </td>
     </tr>
   );
 }
 
-/** Lista dos alertas da lei trabalhista do mês, abaixo da grade. */
+/** Frase curta do alerta (para a dica do nome): "7 dias seguidos sem folga · 02–08/12". */
+function resumoAlerta(a: AlertaEscala): string {
+  const dia = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+  const n = Number(/^(\d+)/.exec(a.texto)?.[1] ?? 0);
+  const oque = a.nivel === "vermelho" ? `${n} dias seguidos sem folga` : `${n} domingos seguidos sem folga`;
+  return `${oque} · ${dia(a.inicio)}–${dia(a.fim)}`;
+}
+
+/** Uma linha abaixo da grade: quantas pessoas em cada tipo de alerta (o detalhe fica na dica do nome). */
 function ResumoAlertas({ mes }: { mes: EscalaMes }) {
-  const itens = mes.setores.flatMap((s) => s.membros.flatMap((m) => (m.alertas ?? []).map((a) => ({ nome: m.nome, setor: s.nome, ...a }))));
-  if (!itens.length) return null;
-  itens.sort((a, b) => (a.nivel === b.nivel ? a.nome.localeCompare(b.nome, "pt-BR") : a.nivel === "vermelho" ? -1 : 1));
+  const membros = mes.setores.flatMap((s) => s.membros);
+  const vermelhos = membros.filter((m) => (m.alertas ?? []).some((a) => a.nivel === "vermelho")).length;
+  const amarelos = membros.filter((m) => (m.alertas ?? []).some((a) => a.nivel === "amarelo")).length;
+  if (!vermelhos && !amarelos) return null;
   return (
-    <div className="mt-3 rounded-entrada border border-borda p-3" data-teste="alertas-lei" role="status">
-      <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-creme">
-        <AlertTriangle aria-hidden className="size-4 text-alerta" /> Alertas da lei trabalhista ({itens.length})
-      </p>
-      <ul className="flex flex-col gap-1.5 text-xs">
-        {itens.map((a, i) => (
-          <li key={i} className={clsx("rounded px-2 py-1", a.nivel === "vermelho" ? "bg-perigo/15 text-perigo" : "bg-alerta/15 text-alerta")}>
-            <b>{a.nome}</b> ({a.setor}): {a.texto}
-          </li>
-        ))}
-      </ul>
-      <p className="mt-2 text-[11px] text-lavanda">
-        Vermelho: 7 ou mais dias seguidos sem folga. Amarelo: 3 ou mais domingos seguidos sem folga. A escala só tem a hora de chegada,
-        então intervalo entre jornadas (11 h) e horas por dia não são verificados aqui.
-      </p>
-    </div>
+    <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-lavanda" data-teste="alertas-lei" role="status">
+      <span className="font-semibold text-creme">Lei trabalhista:</span>
+      {vermelhos > 0 && (
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden className="size-2 rounded-full bg-perigo" />
+          {vermelhos} pessoa(s) com 7+ dias seguidos sem folga
+        </span>
+      )}
+      {amarelos > 0 && (
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden className="size-2 rounded-full bg-alerta" />
+          {amarelos} com 3+ domingos seguidos sem folga
+        </span>
+      )}
+      <span>Passe o mouse no nome para ver as datas.</span>
+    </p>
   );
 }
