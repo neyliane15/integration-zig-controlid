@@ -1197,6 +1197,24 @@ export interface NotaManutencao {
   criado_em: InstanteISO
 }
 
+/** Cotação de um material numa loja (preço unitário). */
+export interface CotacaoMaterial {
+  loja: string
+  preco_centavos: Centavos
+  link?: string | null
+}
+
+/** Material da manutenção: preço médio = média das cotações (ou o informado). */
+export interface MaterialManutencao {
+  id: Uuid
+  nome: string
+  quantidade: number
+  unidade: string
+  cotacoes: CotacaoMaterial[]
+  preco_medio_centavos: Centavos
+  total_centavos: Centavos
+}
+
 /** Item de `manutencoes_listar`. */
 export interface Manutencao {
   id: Uuid
@@ -1214,6 +1232,11 @@ export interface Manutencao {
   atualizado_em: InstanteISO
   /** soma das notas */
   gasto_centavos: Centavos
+  /** soma dos materiais (quantidade × preço médio) */
+  materiais_centavos: Centavos
+  /** previsto = materiais + orcamento_centavos (mão de obra e outros) */
+  previsto_centavos: Centavos
+  materiais: MaterialManutencao[]
   notas: NotaManutencao[]
 }
 
@@ -1597,6 +1620,19 @@ export interface Rpcs {
     retorno: Uuid
   }
   manutencao_remover_nota: { args: { p_nota: Uuid }; retorno: string | null }
+  manutencao_salvar_material: {
+    args: {
+      p_manutencao: Uuid
+      p_nome: string
+      p_quantidade: number
+      p_unidade: string
+      p_cotacoes?: CotacaoMaterial[]
+      p_preco_centavos?: number | null
+      p_material?: Uuid | null
+    }
+    retorno: Uuid
+  }
+  manutencao_remover_material: { args: { p_material: Uuid }; retorno: null }
   consultas_escala_dia: { args: { p_data: DataISO; p_empresa?: Uuid | null }; retorno: LinhaConsultaEscala[] }
   consultas_escala_periodo: { args: { p_inicio: DataISO; p_fim: DataISO; p_empresa?: Uuid | null }; retorno: LinhaConsultaEscalaPeriodo[] }
   ocorrencias_ponto: {

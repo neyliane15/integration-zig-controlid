@@ -5,8 +5,8 @@
  */
 import { useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { FileText, Paperclip, Pencil, Plus, Receipt, Trash2, Wrench, X } from 'lucide-react'
-import type { Manutencao, NotaManutencao, PrioridadeManutencao, StatusManutencao } from '@/tipos/banco'
+import { FileText, Package, Paperclip, Pencil, Plus, Receipt, Search, Trash2, Wrench, X } from 'lucide-react'
+import type { Manutencao, MaterialManutencao, NotaManutencao, PrioridadeManutencao, StatusManutencao } from '@/tipos/banco'
 import {
   AreaTexto,
   Botao,
@@ -31,7 +31,10 @@ import { prepararArquivos, SeletorArquivos, type ArquivoFila } from '@/component
 import {
   ROTULO_PRIORIDADE,
   ROTULO_STATUS_MANUTENCAO,
+  linksPesquisaPreco,
   resumoPorLocalizacao,
+  useRemoverMaterial,
+  useSalvarMaterial,
   useAdicionarNota,
   useExcluirManutencao,
   useManutencoes,
@@ -50,10 +53,10 @@ const TOM_STATUS: Record<StatusManutencao, Tom> = { planejada: 'neutro', em_anda
 
 /** situação do gasto frente ao orçamento */
 function frenteOrcamento(m: Manutencao): { tom: Tom; texto: string; pct: number } {
-  if (!m.orcamento_centavos) return { tom: 'neutro', texto: 'Sem preço médio', pct: 0 }
-  const pct = Math.round((m.gasto_centavos / m.orcamento_centavos) * 100)
-  if (m.gasto_centavos > m.orcamento_centavos)
-    return { tom: 'perigo', texto: `${formatarCentavos(m.gasto_centavos - m.orcamento_centavos)} acima da média`, pct }
+  if (!m.previsto_centavos) return { tom: 'neutro', texto: 'Sem preço médio', pct: 0 }
+  const pct = Math.round((m.gasto_centavos / m.previsto_centavos) * 100)
+  if (m.gasto_centavos > m.previsto_centavos)
+    return { tom: 'perigo', texto: `${formatarCentavos(m.gasto_centavos - m.previsto_centavos)} acima da média`, pct }
   return { tom: pct >= 90 ? 'alerta' : 'sucesso', texto: `Dentro da média (${pct}%)`, pct }
 }
 
@@ -73,9 +76,9 @@ export function PaginaManutencao() {
       (!local || m.localizacao.trim() === local),
   )
   const abertas = todas.filter((m) => m.status === 'planejada' || m.status === 'em_andamento')
-  const acima = todas.filter((m) => m.status !== 'cancelada' && m.orcamento_centavos > 0 && m.gasto_centavos > m.orcamento_centavos)
+  const acima = todas.filter((m) => m.status !== 'cancelada' && m.previsto_centavos > 0 && m.gasto_centavos > m.previsto_centavos)
   const ativas = todas.filter((m) => m.status !== 'cancelada')
-  const orcamentoTotal = ativas.reduce((s, m) => s + m.orcamento_centavos, 0)
+  const orcamentoTotal = ativas.reduce((s, m) => s + m.previsto_centavos, 0)
   const gastoTotal = ativas.reduce((s, m) => s + m.gasto_centavos, 0)
   const porLocal = useMemo(() => resumoPorLocalizacao(todas), [todas])
 
@@ -106,7 +109,7 @@ export function PaginaManutencao() {
         <>
           <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Indicador rotulo="Em aberto" valor={abertas.length} detalhe={`${abertas.filter((m) => m.prioridade === 'urgente').length} urgente(s)`} tom={abertas.some((m) => m.prioridade === 'urgente') ? 'alerta' : undefined} />
-            <Indicador rotulo="Preço médio previsto" valor={formatarCentavos(orcamentoTotal)} detalhe="soma dos orçamentos" />
+            <Indicador rotulo="Preço médio previsto" valor={formatarCentavos(orcamentoTotal)} detalhe="materiais + mão de obra" />
             <Indicador rotulo="Gasto em notas" valor={formatarCentavos(gastoTotal)} tom={gastoTotal > orcamentoTotal && orcamentoTotal > 0 ? 'perigo' : 'sucesso'} detalhe={orcamentoTotal ? `${Math.round((gastoTotal / orcamentoTotal) * 100)}% do previsto` : 'sem orçamento'} />
             <Indicador rotulo="Acima da média" valor={acima.length} tom={acima.length ? 'perigo' : undefined} detalhe="manutenções que passaram do orçamento" />
           </div>
@@ -124,7 +127,7 @@ export function PaginaManutencao() {
                     <option value="todas">Todas</option>
                   </Selecao>
                 </Campo>
-                <Campo rotulo="Localização" htmlFor="mn-local">
+                <Campo rotulo="Onde na casa" htmlFor="mn-local">
                   <Selecao id="mn-local" value={local} onChange={(e) => setLocal(e.target.value)}>
                     <option value="">Todas</option>
                     {locais.map((l) => (
@@ -189,7 +192,7 @@ function CartaoManutencao({ m, editar, aoEditar }: { m: Manutencao; editar: bool
   const excluir = useExcluirManutencao()
   const [lancando, setLancando] = useState(false)
   const f = frenteOrcamento(m)
-  const barra = m.orcamento_centavos ? Math.min(100, Math.round((m.gasto_centavos / m.orcamento_centavos) * 100)) : 0
+  const barra = m.previsto_centavos ? Math.min(100, Math.round((m.gasto_centavos / m.previsto_centavos) * 100)) : 0
 
   async function apagar() {
     if (!(await avisos.confirmar({ titulo: `Excluir "${m.titulo}"?`, mensagem: 'As notas fiscais e os arquivos também são apagados.', textoConfirmar: 'Excluir', perigo: true }))) return
@@ -227,7 +230,10 @@ function CartaoManutencao({ m, editar, aoEditar }: { m: Manutencao; editar: bool
       <div className="mt-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
           <span className="text-lavanda">
-            Gasto <b className="numero text-creme">{formatarCentavos(m.gasto_centavos)}</b> de <span className="numero">{formatarCentavos(m.orcamento_centavos)}</span> (preço médio)
+            Gasto <b className="numero text-creme">{formatarCentavos(m.gasto_centavos)}</b> de <span className="numero">{formatarCentavos(m.previsto_centavos)}</span> previsto
+            {m.materiais_centavos > 0 && m.orcamento_centavos > 0 && (
+              <span className="text-xs"> (materiais {formatarCentavos(m.materiais_centavos)} + outros {formatarCentavos(m.orcamento_centavos)})</span>
+            )}
           </span>
           <Selo tom={f.tom}>{f.texto}</Selo>
         </div>
@@ -235,6 +241,8 @@ function CartaoManutencao({ m, editar, aoEditar }: { m: Manutencao; editar: bool
           <div className={clsx('h-full rounded-full', f.tom === 'perigo' ? 'bg-perigo' : f.tom === 'alerta' ? 'bg-alerta' : 'bg-ouro')} style={{ width: `${barra}%` }} />
         </div>
       </div>
+
+      <Materiais m={m} editar={editar} />
 
       <div className="mt-4 border-t border-borda pt-3">
         <div className="mb-2 flex items-center justify-between gap-2">
@@ -254,6 +262,221 @@ function CartaoManutencao({ m, editar, aoEditar }: { m: Manutencao; editar: bool
         {lancando && <NovaNota manutencaoId={m.id} aoFechar={() => setLancando(false)} />}
       </div>
     </Cartao>
+  )
+}
+
+const UNIDADES = ['un', 'm', 'm²', 'm³', 'kg', 'saco', 'lata', 'L', 'galão', 'rolo', 'caixa', 'barra', 'par']
+const LOJAS = ['Leroy Merlin', 'Telhanorte', 'C&C', 'Obramax', 'Sodimac', 'Casa Show', 'Mercado Livre', 'Loja do bairro']
+const fmtQtd = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 3 })
+
+/** Materiais da manutenção: cada um com as cotações das lojas e o preço médio (média das cotações). */
+function Materiais({ m, editar }: { m: Manutencao; editar: boolean }) {
+  const avisos = useAvisos()
+  const remover = useRemoverMaterial()
+  const [editando, setEditando] = useState<MaterialManutencao | null | 'novo'>(null)
+  return (
+    <div className="mt-4 border-t border-borda pt-3" data-teste="materiais">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="text-xs font-bold tracking-[0.12em] text-lavanda uppercase">
+          Materiais ({m.materiais.length}) · {formatarCentavos(m.materiais_centavos)}
+        </p>
+        {editar && (
+          <Botao variante="secundario" tamanho="p" icone={<Package aria-hidden className="size-4" />} onClick={() => setEditando('novo')}>
+            Adicionar material
+          </Botao>
+        )}
+      </div>
+      {m.materiais.length === 0 ? (
+        <p className="text-sm text-lavanda">Nenhum material. Adicione os materiais e as cotações das lojas para ter o preço médio.</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-borda">
+          {m.materiais.map((x) => (
+            <li key={x.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+              <span className="min-w-0 flex-1">
+                <span className="font-semibold text-creme">{x.nome}</span>
+                <span className="text-xs text-lavanda">
+                  {' '}
+                  · {fmtQtd(x.quantidade)} {x.unidade} × {formatarCentavos(x.preco_medio_centavos)}
+                  {x.cotacoes.length > 0 ? ` (média de ${x.cotacoes.length} loja${x.cotacoes.length > 1 ? 's' : ''})` : ' (sem cotação)'}
+                </span>
+              </span>
+              <span className="numero font-semibold text-creme">{formatarCentavos(x.total_centavos)}</span>
+              {editar && (
+                <>
+                  <Botao variante="fantasma" tamanho="p" aria-label={`Editar ${x.nome}`} icone={<Pencil aria-hidden className="size-4" />} onClick={() => setEditando(x)} />
+                  <Botao
+                    variante="fantasma"
+                    tamanho="p"
+                    aria-label={`Remover ${x.nome}`}
+                    icone={<X aria-hidden className="size-4" />}
+                    disabled={remover.isPending}
+                    onClick={async () => {
+                      try {
+                        await remover.mutateAsync(x.id)
+                      } catch (e) {
+                        avisos.erro(e)
+                      }
+                    }}
+                  />
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editando && <ModalMaterial manutencaoId={m.id} material={editando === 'novo' ? null : editando} aoFechar={() => setEditando(null)} />}
+    </div>
+  )
+}
+
+function ModalMaterial({ manutencaoId, material, aoFechar }: { manutencaoId: string; material: MaterialManutencao | null; aoFechar(): void }) {
+  const avisos = useAvisos()
+  const { empresa } = useContextoEmpresa()
+  const salvar = useSalvarMaterial()
+  const [nome, setNome] = useState(material?.nome ?? '')
+  const [qtd, setQtd] = useState(material ? fmtQtd(material.quantidade) : '1')
+  const [unidade, setUnidade] = useState(material?.unidade ?? 'un')
+  const [cotacoes, setCotacoes] = useState<{ loja: string; preco: number | null }[]>(
+    material?.cotacoes.length ? material.cotacoes.map((c) => ({ loja: c.loja, preco: c.preco_centavos })) : [{ loja: LOJAS[0]!, preco: null }],
+  )
+  const [precoManual, setPrecoManual] = useState<number | null>(material && !material.cotacoes.length ? material.preco_medio_centavos : null)
+  const validas = cotacoes.filter((c) => c.loja.trim() && (c.preco ?? 0) > 0)
+  const media = validas.length ? Math.round(validas.reduce((s, c) => s + (c.preco ?? 0), 0) / validas.length) : (precoManual ?? 0)
+  const quantidade = Number(qtd.replace(/\./g, '').replace(',', '.'))
+  const regiao = [empresa?.cidade, empresa?.uf].filter(Boolean).join(' ') || null
+  const links = nome.trim() ? linksPesquisaPreco(nome, regiao) : []
+
+  async function enviar() {
+    if (!nome.trim()) return avisos.erro('Informe o material')
+    if (!Number.isFinite(quantidade) || quantidade <= 0) return avisos.erro('Quantidade inválida')
+    try {
+      await salvar.mutateAsync({
+        manutencaoId,
+        id: material?.id,
+        nome: nome.trim(),
+        quantidade,
+        unidade,
+        cotacoes: validas.map((c) => ({ loja: c.loja.trim(), preco_centavos: c.preco ?? 0 })),
+        precoCentavos: validas.length ? null : precoManual,
+      })
+      avisos.sucesso(material ? 'Material atualizado' : 'Material adicionado')
+      aoFechar()
+    } catch (e) {
+      avisos.erro(e)
+    }
+  }
+
+  return (
+    <Modal
+      aberto
+      aoFechar={aoFechar}
+      largura="m"
+      titulo={material ? 'Editar material' : 'Adicionar material'}
+      rodape={
+        <>
+          <Botao variante="secundario" onClick={aoFechar}>
+            Cancelar
+          </Botao>
+          <Botao carregando={salvar.isPending} onClick={() => void enviar()}>
+            Salvar
+          </Botao>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_7rem_7rem]">
+        <Campo rotulo="Material" htmlFor="mt-nome" obrigatorio>
+          <Entrada id="mt-nome" value={nome} maxLength={120} placeholder="Ex.: Cimento CP II 50 kg" onChange={(e) => setNome(e.target.value)} />
+        </Campo>
+        <Campo rotulo="Quantidade" htmlFor="mt-qtd" obrigatorio>
+          <Entrada id="mt-qtd" inputMode="decimal" className="numero" value={qtd} onChange={(e) => setQtd(e.target.value.replace(/[^\d,.]/g, ''))} />
+        </Campo>
+        <Campo rotulo="Unidade" htmlFor="mt-un">
+          <Selecao id="mt-un" value={unidade} onChange={(e) => setUnidade(e.target.value)}>
+            {UNIDADES.map((u) => (
+              <option key={u} value={u}>
+                {u}
+              </option>
+            ))}
+          </Selecao>
+        </Campo>
+      </div>
+
+      {links.length > 0 && (
+        <div className="mt-4 rounded-entrada border border-borda bg-cartao-2/40 p-3" data-teste="pesquisar-preco">
+          <p className="text-sm font-semibold text-creme">Pesquisar o preço{regiao ? ` em ${regiao}` : ''}</p>
+          <p className="mb-2 text-xs text-lavanda">Abre a busca da loja em outra aba. Anote o preço de cada loja nas cotações abaixo.</p>
+          <div className="flex flex-wrap gap-2">
+            {links.map((l) => (
+              <a
+                key={l.loja}
+                href={l.url}
+                target="_blank"
+                rel="noreferrer"
+                className={clsx('inline-flex items-center gap-1.5 rounded-pilula border border-borda bg-cartao px-3 py-1.5 text-xs font-semibold text-creme hover:border-ouro/60', FOCO)}
+              >
+                <Search aria-hidden className="size-3.5" />
+                {l.loja}
+              </a>
+            ))}
+          </div>
+          {!regiao && <p className="mt-2 text-xs text-lavanda">Cadastre a cidade e a UF da empresa em Configurações para pesquisar na sua região.</p>}
+        </div>
+      )}
+
+      <div className="mt-4">
+        <p className="mb-2 text-sm font-semibold text-creme">Cotações (preço por {unidade})</p>
+        <ul className="flex flex-col gap-2">
+          {cotacoes.map((c, i) => (
+            <li key={i} className="grid grid-cols-[minmax(0,1fr)_9rem_auto] items-end gap-2">
+              <Campo rotulo={`Loja ${i + 1}`} htmlFor={`mt-loja-${i}`}>
+                <Entrada
+                  id={`mt-loja-${i}`}
+                  list="mt-lojas"
+                  value={c.loja}
+                  maxLength={60}
+                  onChange={(e) => setCotacoes((xs) => xs.map((x, j) => (j === i ? { ...x, loja: e.target.value } : x)))}
+                />
+              </Campo>
+              <Campo rotulo="Preço" htmlFor={`mt-preco-${i}`}>
+                <EntradaMoeda id={`mt-preco-${i}`} centavos={c.preco} aoMudar={(v) => setCotacoes((xs) => xs.map((x, j) => (j === i ? { ...x, preco: v } : x)))} />
+              </Campo>
+              <Botao variante="fantasma" aria-label={`Tirar loja ${i + 1}`} icone={<X aria-hidden className="size-4" />} onClick={() => setCotacoes((xs) => xs.filter((_, j) => j !== i))} />
+            </li>
+          ))}
+        </ul>
+        <datalist id="mt-lojas">
+          {LOJAS.map((l) => (
+            <option key={l} value={l} />
+          ))}
+        </datalist>
+        {cotacoes.length < 10 && (
+          <Botao
+            className="mt-2"
+            variante="fantasma"
+            tamanho="p"
+            icone={<Plus aria-hidden className="size-4" />}
+            onClick={() => setCotacoes((xs) => [...xs, { loja: LOJAS.find((l) => !xs.some((x) => x.loja === l)) ?? '', preco: null }])}
+          >
+            Mais uma loja
+          </Botao>
+        )}
+        {/* sempre na tela (desligado quando há cotação): a janela não muda de altura e os botões não saem do lugar */}
+        <div className="mt-3 max-w-60">
+          <Campo rotulo="Sem cotação: preço por unidade" htmlFor="mt-manual" ajuda={validas.length ? 'Vale a média das cotações.' : undefined}>
+            <EntradaMoeda id="mt-manual" centavos={validas.length ? null : precoManual} aoMudar={setPrecoManual} desabilitado={validas.length > 0} />
+          </Campo>
+        </div>
+        <p className="mt-4 flex flex-wrap items-baseline justify-between gap-2 rounded-entrada bg-acento-suave px-3 py-2 text-sm" data-teste="media-material">
+          <span className="text-lavanda">
+            Preço médio {validas.length ? `de ${validas.length} loja${validas.length > 1 ? 's' : ''}` : '(informado)'}:{' '}
+            <b className="numero text-creme">{formatarCentavos(media)}</b> / {unidade}
+          </span>
+          <span className="text-lavanda">
+            Total: <b className="numero text-creme">{Number.isFinite(quantidade) && quantidade > 0 ? formatarCentavos(Math.round(media * quantidade)) : '—'}</b>
+          </span>
+        </p>
+      </div>
+    </Modal>
   )
 }
 
@@ -433,7 +656,7 @@ function ModalManutencao({ manutencao, aoFechar, locais }: { manutencao: Manuten
             <Entrada id="mn-titulo" value={d.titulo} maxLength={120} placeholder="Ex.: Troca do filtro da coifa" onChange={(e) => mudar({ titulo: e.target.value })} />
           </Campo>
         </div>
-        <Campo rotulo="Localização" htmlFor="mn-loc" obrigatorio erro={tentou ? erros.localizacao : null} ajuda="Onde: Cozinha, Salão, Areia, Bar…">
+        <Campo rotulo="Onde na casa" htmlFor="mn-loc" obrigatorio erro={tentou ? erros.localizacao : null} ajuda="Cozinha, Salão, Areia, Bar…">
           <Entrada id="mn-loc" list="mn-locais" value={d.localizacao} maxLength={80} onChange={(e) => mudar({ localizacao: e.target.value })} />
           <datalist id="mn-locais">
             {locais.map((l) => (
@@ -441,7 +664,7 @@ function ModalManutencao({ manutencao, aoFechar, locais }: { manutencao: Manuten
             ))}
           </datalist>
         </Campo>
-        <Campo rotulo="Preço médio do material" htmlFor="mn-orc" ajuda="O orçamento esperado. As notas lançadas são comparadas com ele.">
+        <Campo rotulo="Mão de obra e outros custos" htmlFor="mn-orc" ajuda="Somado ao preço médio dos materiais (que você cadastra no cartão, com as cotações das lojas).">
           <EntradaMoeda id="mn-orc" centavos={d.orcamentoCentavos} aoMudar={(c) => mudar({ orcamentoCentavos: c ?? 0 })} />
         </Campo>
         <Campo rotulo="Prioridade" htmlFor="mn-pri">

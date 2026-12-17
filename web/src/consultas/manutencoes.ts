@@ -4,7 +4,7 @@
  * remover → RPC → storage.remove).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { Manutencao, PrioridadeManutencao, StatusManutencao } from '@/tipos/banco'
+import type { CotacaoMaterial, Manutencao, PrioridadeManutencao, StatusManutencao } from '@/tipos/banco'
 import { chamarRpc, exigir, supabase } from '@/lib/supabase'
 import { chaves, invalidar } from '@/lib/consultas'
 import { useEmpresaAtual } from '@/lib/sessao'
@@ -22,6 +22,15 @@ export function useManutencoes() {
         ...m,
         orcamento_centavos: num(m.orcamento_centavos),
         gasto_centavos: num(m.gasto_centavos),
+        materiais_centavos: num(m.materiais_centavos),
+        previsto_centavos: num(m.previsto_centavos ?? m.orcamento_centavos),
+        materiais: (m.materiais ?? []).map((x) => ({
+          ...x,
+          quantidade: num(x.quantidade),
+          preco_medio_centavos: num(x.preco_medio_centavos),
+          total_centavos: num(x.total_centavos),
+          cotacoes: (x.cotacoes ?? []).map((c) => ({ ...c, preco_centavos: num(c.preco_centavos) })),
+        })),
         notas: (m.notas ?? []).map((n) => ({ ...n, valor_centavos: num(n.valor_centavos) })),
       })),
   })
@@ -113,6 +122,50 @@ export function useAdicionarNota() {
   })
 }
 
+export function useSalvarMaterial() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (a: {
+      manutencaoId: string
+      id?: string | null
+      nome: string
+      quantidade: number
+      unidade: string
+      cotacoes: CotacaoMaterial[]
+      precoCentavos: number | null
+    }) =>
+      chamarRpc('manutencao_salvar_material', {
+        p_manutencao: a.manutencaoId,
+        p_nome: a.nome,
+        p_quantidade: a.quantidade,
+        p_unidade: a.unidade,
+        p_cotacoes: a.cotacoes,
+        p_preco_centavos: a.precoCentavos,
+        p_material: a.id ?? null,
+      }),
+    onSuccess: () => invalidar(qc, 'manutencoes'),
+  })
+}
+
+export function useRemoverMaterial() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => chamarRpc('manutencao_remover_material', { p_material: id }),
+    onSuccess: () => invalidar(qc, 'manutencoes'),
+  })
+}
+
+/** Onde pesquisar o preço do material (abre a busca da loja em outra aba). A região vai na busca do Google Shopping. */
+export function linksPesquisaPreco(material: string, regiao: string | null) {
+  const q = encodeURIComponent(material.trim())
+  const comRegiao = encodeURIComponent(`${material.trim()}${regiao ? ` ${regiao}` : ''}`)
+  return [
+    { loja: 'Leroy Merlin', url: `https://www.leroymerlin.com.br/search?term=${q}` },
+    { loja: 'Mercado Livre', url: `https://lista.mercadolivre.com.br/${q}` },
+    { loja: 'Google Shopping (sua região)', url: `https://www.google.com/search?tbm=shop&q=${comRegiao}` },
+  ]
+}
+
 export function useRemoverNota() {
   const qc = useQueryClient()
   return useMutation({
@@ -145,7 +198,7 @@ export function resumoPorLocalizacao(lista: Manutencao[]) {
     const chave = m.localizacao.trim().toLocaleLowerCase('pt-BR')
     const x = mapa.get(chave) ?? { localizacao: m.localizacao.trim(), qtd: 0, orcamento: 0, gasto: 0 }
     x.qtd += 1
-    x.orcamento += m.orcamento_centavos
+    x.orcamento += m.previsto_centavos
     x.gasto += m.gasto_centavos
     mapa.set(chave, x)
   }
