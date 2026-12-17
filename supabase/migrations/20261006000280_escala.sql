@@ -989,6 +989,40 @@ begin
   return (
     with calc as materialized (select * from public.escala_calcular(v_empresa, v_ini, v_fim)),
     dias as (select g::date as d from generate_series(v_ini, v_fim, interval '1 day') g),
+    -- alertas da lei trabalhista: olham 3 semanas antes do mês (sequências que começam no mês anterior)
+    ext as materialized (select e.funcionario_id, e.data, e.status from public.escala_calcular(v_empresa, v_ini - 21, v_fim) e),
+    -- dias seguidos trabalhando (DSR: Lei 605/49 e art. 67 da CLT — folga a cada 6 dias trabalhados)
+    seguidos as (
+      select x.funcionario_id, min(x.data) as ini, max(x.data) as fim, count(*)::int as n
+        from (select e.funcionario_id, e.data, e.data - (row_number() over (partition by e.funcionario_id order by e.data))::int as g
+                from ext e where e.status = 'trabalha') x
+       group by x.funcionario_id, x.g
+      having count(*) >= 7 and max(x.data) >= v_ini
+    ),
+    -- domingos seguidos trabalhando (Lei 10.101/2000, art. 6º, par. único — folga no domingo ao menos a cada 3 semanas)
+    domingos as (
+      select x.funcionario_id, min(x.data) as ini, max(x.data) as fim, count(*)::int as n
+        from (select e.funcionario_id, e.data,
+                     e.data - (7 * row_number() over (partition by e.funcionario_id order by e.data))::int as g
+                from ext e where e.status = 'trabalha' and extract(isodow from e.data) = 7) x
+       group by x.funcionario_id, x.g
+      having count(*) >= 3 and max(x.data) >= v_ini
+    ),
+    alertas as (
+      select a.funcionario_id, jsonb_agg(jsonb_build_object('nivel', a.nivel, 'texto', a.texto, 'inicio', a.ini, 'fim', a.fim)
+                                         order by a.nivel desc, a.ini) as lista
+        from (select sg.funcionario_id, 'vermelho' as nivel, sg.ini, sg.fim,
+                     sg.n || ' dias seguidos sem folga (' || to_char(sg.ini, 'DD/MM') || ' a ' || to_char(sg.fim, 'DD/MM')
+                     || '). A lei pede 1 folga a cada 6 dias trabalhados (DSR: Lei 605/49 e art. 67 da CLT).' as texto
+                from seguidos sg
+              union all
+              select dm.funcionario_id, 'amarelo', dm.ini, dm.fim,
+                     dm.n || ' domingos seguidos sem folga (' || to_char(dm.ini, 'DD/MM') || ' a ' || to_char(dm.fim, 'DD/MM')
+                     || '). A folga deve cair no domingo ao menos 1 vez a cada 3 semanas (Lei 10.101/2000, art. 6º). '
+                     || 'Confira a convenção coletiva.'
+                from domingos dm) a
+       group by a.funcionario_id
+    ),
     -- (v3, §S.11) faltas do mês (FJ/FI); tabela da …0290 (função plpgsql: resolvida na execução)
     fal as (select fl.funcionario_id, fl.data, fl.tipo from public.funcionario_faltas fl
              where fl.empresa_id = v_empresa and fl.data between v_ini and v_fim),
@@ -1016,6 +1050,7 @@ begin
                             'chegada_padrao', public.escala_hora(m.chegada_padrao), 'folgas_base', to_jsonb(m.folgas_base),
                             'caminho', m.caminho, 'posicao', m.posicao, 'folga_fixa', m.caminho is null and not m.cobertura,
                             'cobertura', m.cobertura,
+                            'alertas', coalesce((select al.lista from alertas al where al.funcionario_id = m.funcionario_id), '[]'::jsonb),
                             'area', public.escala_area(s.id, m.caminho, v_ini),
                             'trabalha', (select count(*) from calc c where c.funcionario_id = m.funcionario_id and c.status = 'trabalha'),
                             'folgas', (select count(*) from calc c where c.funcionario_id = m.funcionario_id and c.status = 'folga'),

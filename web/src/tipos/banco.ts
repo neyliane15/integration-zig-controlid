@@ -1334,6 +1334,8 @@ export interface EscalaMembroMes {
   folga_fixa: boolean
   /** só cobre outras pessoas (entrou pela escala do mês): aparece nos dias em que cobre */
   cobertura?: boolean
+  /** alertas da lei trabalhista (7+ dias seguidos sem folga = vermelho; 3+ domingos seguidos = amarelo) */
+  alertas?: AlertaEscala[]
   /** área (1..N) do caminho no mês (rodízio mensal de área); null = folga fixa */
   area?: number | null
   trabalha: number
@@ -1345,6 +1347,14 @@ export interface EscalaMembroMes {
   faltas?: number
   dias: EscalaDiaMembro[]
 }
+/** Alerta da lei trabalhista na escala do mês. */
+export interface AlertaEscala {
+  nivel: 'vermelho' | 'amarelo'
+  texto: string
+  inicio: DataISO
+  fim: DataISO
+}
+
 export interface EscalaSetorMes {
   id: Uuid
   nome: string
