@@ -50,6 +50,20 @@ insert into mx select 'n2', public.manutencao_adicionar_nota((select id from mx 
 select teste.ok('lista: gasto = soma das notas (R$ 1.750 > orçamento R$ 1.500); em andamento/urgente primeiro',
   (select (x -> 0 ->> 'titulo', (x -> 0 ->> 'gasto_centavos')::bigint, jsonb_array_length(x -> 0 -> 'notas'), x -> 1 ->> 'titulo')
      from (select public.manutencoes_listar() as x) t) = ('Limpeza da coifa'::text, 175000::bigint, 2, 'Pintura do deck'::text));
+-- materiais: preço médio = média das cotações; previsto = materiais + outros custos
+select teste.erro('material sem quantidade', $$select public.manutencao_salvar_material((select id from mx where nome = 'coifa'), 'Filtro', 0, 'un')$$,
+  'Quantidade inválida', '22023');
+insert into mx select 'mat', public.manutencao_salvar_material((select id from mx where nome = 'coifa'), ' Filtro de inox ', 10, 'un',
+  '[{"loja": "Leroy Merlin", "preco_centavos": 3000}, {"loja": "Telhanorte", "preco_centavos": 3500}, {"loja": "", "preco_centavos": 9}]');
+select teste.ok('material: média das cotações válidas (32,50), total 325,00 e previsto = 1.500 + 325',
+  (select (x -> 0 -> 'materiais' -> 0 ->> 'preco_medio_centavos', x -> 0 -> 'materiais' -> 0 ->> 'total_centavos',
+           jsonb_array_length(x -> 0 -> 'materiais' -> 0 -> 'cotacoes'), x -> 0 ->> 'previsto_centavos')
+     from (select public.manutencoes_listar() as x) t) = ('3250'::text, '32500'::text, 2, '182500'::text));
+select public.manutencao_salvar_material((select id from mx where nome = 'coifa'), 'Filtro de inox', 2, 'un', '[]', 4000, (select id from mx where nome = 'mat'));
+select teste.ok('sem cotação vale o preço informado', (select preco_medio_centavos = 4000 and quantidade = 2
+  from public.manutencao_materiais where id = (select id from mx where nome = 'mat')));
+select public.manutencao_remover_material((select id from mx where nome = 'mat'));
+select teste.ok('material removido', not exists (select 1 from public.manutencao_materiais where id = (select id from mx where nome = 'mat')));
 select teste.ok('remover nota devolve o caminho do arquivo',
   public.manutencao_remover_nota((select id from mx where nome = 'n2')) = (select p from mcam) || 'nota.jpg');
 

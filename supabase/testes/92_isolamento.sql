@@ -82,6 +82,8 @@ begin
   on conflict do nothing;
   insert into public.manutencao_notas (empresa_id, manutencao_id, valor_centavos) values
     (a, 'a9600000-0000-4000-8000-00000000000a', 100), (b, 'a9600000-0000-4000-8000-00000000000b', 200);
+  insert into public.manutencao_materiais (empresa_id, manutencao_id, nome) values
+    (a, 'a9600000-0000-4000-8000-00000000000a', 'Iso A'), (b, 'a9600000-0000-4000-8000-00000000000b', 'Iso B');
   -- dia de comissão marcado à mão: direto na tabela, nos fechamentos da carga demo
   insert into public.comissao_presenca_manual (fechamento_id, empresa_id, funcionario_id, data, presente)
   select fc.id, fc.empresa_id, x.f, fc.data_inicio, false

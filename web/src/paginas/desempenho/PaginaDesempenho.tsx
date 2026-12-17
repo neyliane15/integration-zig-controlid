@@ -122,7 +122,7 @@ export function PaginaDesempenho() {
       porLocal: resumoPorLocalizacao(l),
       abertas: l.filter((m) => m.status === 'planejada' || m.status === 'em_andamento').length,
       concluidas: l.filter((m) => m.status === 'concluida').length,
-      previsto: ativas.reduce((s, m) => s + m.orcamento_centavos, 0),
+      previsto: ativas.reduce((s, m) => s + m.previsto_centavos, 0),
       gasto: ativas.reduce((s, m) => s + m.gasto_centavos, 0),
     }
   }, [manutencoes.data])
