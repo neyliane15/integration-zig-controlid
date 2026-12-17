@@ -602,27 +602,6 @@ export function AbaMes({
         </div>
       }
     >
-      <p className="text-xs leading-relaxed text-lavanda">
-        As semanas vão de segunda a domingo e o rodízio é contínuo (não recomeça
-        no mês). Quem está de férias aparece como FÉ e não conta em “Na escala”.
-
-        {editar && (
-          <>
-            {" "}
-            Clique na célula e digite o horário de chegada (8 vira 8h, 11:30
-            vira 11h30). Digite <b>f</b> para folga, <b>fe</b> para férias e{" "}
-            <b>bh</b> para folga de banco de horas (as horas do dia saem do banco);
-            deixe vazio para limpar. <b>fj</b> registra falta justificada (pede o
-            motivo) e <b>fi</b> falta injustificada; as duas tiram a comissão do
-            dia. Digite o <b>nome de outro funcionário</b> para ele cobrir o dia (quem está
-            na linha fica de folga; quem não estava na escala entra como cobertura).
-            Como no Excel: arraste ou use Shift+clique e Shift+setas para selecionar
-            várias células e digite uma vez para todas; cole (Ctrl+V) várias células
-            copiadas de uma planilha; Delete apaga a seleção. Enter ou ↓ desce, ↑ sobe
-            e ← → andam para o lado. Células com contorno foram ajustadas à mão.
-          </>
-        )}
-      </p>
       {msg && (
         <p role="status" className="mt-2 text-xs font-semibold text-ouro-claro">
           {msg}
