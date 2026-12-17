@@ -372,6 +372,17 @@ export function useSalvarSetor() {
   );
 }
 
+/** Outro funcionário cobre o titular nos dias (titular de folga); substitutoId null desfaz. */
+export function useSubstituir() {
+  return useMutacaoEscala((a: { funcionarioId: string; datas: string[]; substitutoId: string | null }) =>
+    chamarRpc("escala_substituir", {
+      p_funcionario: a.funcionarioId,
+      p_datas: a.datas,
+      p_substituto: a.substitutoId,
+    }),
+  );
+}
+
 /** Nomes das áreas do setor (na ordem dos caminhos) e rodízio mensal de área. */
 export function useDefinirAreas() {
   return useMutacaoEscala((a: { setorId: string; rodizio: boolean; areas: string[] }) =>

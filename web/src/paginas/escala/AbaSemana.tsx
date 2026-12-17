@@ -2,10 +2,12 @@
  * Abas "Geral" (visão por setor) e "<setor>" (dia → quem trabalha/folga, grade da semana, caminho do rodízio).
  * Fonte: `escala_semana` (regra sem ajustes; semana do dia de trabalho atual).
  */
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
-import { ArrowRight, RotateCcw } from "lucide-react";
-import { Cartao, FOCO, Pilulas } from "@/componentes/ui";
+import { ArrowRight, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
+import { Botao, Cartao, FOCO, Pilulas } from "@/componentes/ui";
+import { useAvisos } from "@/componentes/avisos";
+import { useDefinirMembros } from "@/consultas/escala";
 import type { EscalaSemana, EscalaSetorSemana } from "@/tipos/banco";
 import { DIAS_SEMANA, horaParaChegada, indiceSegunda } from "@/lib/escala";
 import { formatarDataCurta, somarDias } from "@/lib/formato";
@@ -139,10 +141,12 @@ export function AbaSetor({
   semana,
   setorId,
   hoje,
+  editar = false,
 }: {
   semana: EscalaSemana;
   setorId: string;
   hoje: string;
+  editar?: boolean;
 }) {
   const setor = semana.setores.find((s) => s.id === setorId);
   const hojeIdx = indiceSegunda(new Date(`${hoje}T12:00:00Z`).getUTCDay());
@@ -154,7 +158,6 @@ export function AbaSetor({
     visao === "semana" ? m.folgas_semana : m.folgas_base;
   const trabalham = setor.membros.filter((m) => !m.folgas_semana.includes(dia));
   const folgam = setor.membros.filter((m) => m.folgas_semana.includes(dia));
-  const fixas = setor.membros.filter((m) => m.caminho == null);
   const dataDia = somarDias(semana.semana_inicio, dia);
 
   return (
@@ -349,50 +352,165 @@ export function AbaSetor({
         </Dica>
       </Cartao>
 
-      <Cartao sobrancelha="Rodízio" titulo="Caminho a seguir">
-        {setor.caminhos.length === 0 && (
-          <p className="text-sm text-lavanda">
-            Nenhum caminho de rodízio neste setor.
-          </p>
-        )}
-        <div className="flex flex-col gap-2">
-          {setor.caminhos.map((c) => (
-            <div
-              key={c.caminho}
-              className="flex flex-wrap items-center gap-1.5"
-              aria-label={`Caminho ${c.caminho}`}
-            >
-              <span className="mr-1 text-xs font-semibold text-lavanda">
-                {c.caminho}.
-              </span>
-              {c.nomes.map((n, i) => (
-                <span
-                  key={c.funcionarios[i] ?? i}
-                  className="inline-flex items-center gap-1.5"
-                >
-                  {i > 0 && (
-                    <ArrowRight aria-hidden className="size-3.5 text-lavanda" />
+      <CaminhoASeguir setor={setor} editar={editar} />
+    </div>
+  );
+}
+
+/**
+ * "Caminho a seguir" editável: a ordem de cada caminho do rodízio (quem assume a folga de quem na semana seguinte),
+ * mover a pessoa de caminho ou para folga fixa. Grava a equipe do setor (escala_definir_membros) e reapura.
+ */
+type Caminhos = { caminho: number | null; funcionarios: string[] }[];
+
+function caminhosDe(setor: EscalaSetorSemana): Caminhos {
+  return [
+    ...setor.caminhos.map((c) => ({ caminho: c.caminho as number | null, funcionarios: [...c.funcionarios] })),
+    { caminho: null, funcionarios: setor.membros.filter((m) => m.caminho == null).map((m) => m.funcionario_id) },
+  ];
+}
+
+function CaminhoASeguir({ setor, editar }: { setor: EscalaSetorSemana; editar: boolean }) {
+  const avisos = useAvisos();
+  const definir = useDefinirMembros();
+  const original = useMemo(() => caminhosDe(setor), [setor]);
+  const [rascunho, setRascunho] = useState<Caminhos>(original);
+  useEffect(() => setRascunho(original), [original]);
+  const nome = (id: string) => setor.membros.find((m) => m.funcionario_id === id)?.nome ?? "?";
+  const sujo = JSON.stringify(rascunho) !== JSON.stringify(original);
+  const rotas = rascunho.filter((c) => c.caminho != null);
+  const fixas = rascunho.find((c) => c.caminho == null)?.funcionarios ?? [];
+  const proximoCaminho = Math.max(0, ...rotas.map((c) => c.caminho ?? 0)) + 1;
+
+  function mover(id: string, delta: -1 | 1) {
+    setRascunho((cs) =>
+      cs.map((c) => {
+        const i = c.funcionarios.indexOf(id);
+        if (i < 0 || c.caminho == null) return c;
+        const j = i + delta;
+        if (j < 0 || j >= c.funcionarios.length) return c;
+        const f = [...c.funcionarios];
+        [f[i], f[j]] = [f[j]!, f[i]!];
+        return { ...c, funcionarios: f };
+      }),
+    );
+  }
+
+  function mudarCaminho(id: string, destino: string) {
+    const alvo = destino === "fixa" ? null : Number(destino);
+    setRascunho((cs) => {
+      const sem = cs.map((c) => ({ ...c, funcionarios: c.funcionarios.filter((x) => x !== id) }));
+      const existe = sem.some((c) => c.caminho === alvo);
+      const com = existe
+        ? sem.map((c) => (c.caminho === alvo ? { ...c, funcionarios: [...c.funcionarios, id] } : c))
+        : [...sem.slice(0, -1), { caminho: alvo, funcionarios: [id] }, sem[sem.length - 1]!];
+      // caminho que ficou vazio some (a folga fixa fica sempre)
+      return com.filter((c) => c.caminho == null || c.funcionarios.length > 0);
+    });
+  }
+
+  async function salvar() {
+    const onde = new Map<string, { caminho: number | null; posicao: number | null }>();
+    // renumera os caminhos 1..N na ordem em que aparecem
+    let n = 0;
+    for (const c of rascunho) {
+      if (c.caminho == null) c.funcionarios.forEach((id) => onde.set(id, { caminho: null, posicao: null }));
+      else {
+        n += 1;
+        c.funcionarios.forEach((id, i) => onde.set(id, { caminho: n, posicao: i + 1 }));
+      }
+    }
+    try {
+      await definir.mutateAsync({
+        setorId: setor.id,
+        membros: setor.membros.map((m) => ({
+          funcionario_id: m.funcionario_id,
+          folgas_base: m.folgas_base,
+          chegada_padrao: m.chegada_padrao,
+          caminho: onde.get(m.funcionario_id)?.caminho ?? null,
+          posicao: onde.get(m.funcionario_id)?.posicao ?? null,
+        })),
+      });
+      avisos.sucesso(`${setor.nome}: caminhos salvos.`);
+    } catch (e) {
+      avisos.erro(e);
+    }
+  }
+
+  const seletor = (id: string, atual: number | null) =>
+    editar && (
+      <select
+        aria-label={`Mover ${nome(id)} para`}
+        className={clsx("h-7 rounded-entrada border border-borda bg-entrada px-1 text-[11px] text-creme", FOCO)}
+        value={atual == null ? "fixa" : String(atual)}
+        onChange={(e) => mudarCaminho(id, e.target.value)}
+      >
+        {rotas.map((c) => (
+          <option key={c.caminho} value={String(c.caminho)}>
+            Caminho {c.caminho}
+          </option>
+        ))}
+        <option value={String(proximoCaminho)}>Novo caminho</option>
+        <option value="fixa">Folga fixa</option>
+      </select>
+    );
+
+  return (
+    <Cartao sobrancelha="Rodízio" titulo="Caminho a seguir">
+      {rotas.length === 0 && <p className="text-sm text-lavanda">Nenhum caminho de rodízio neste setor.</p>}
+      <div className="flex flex-col gap-3" data-teste="caminhos">
+        {rotas.map((c) => (
+          <div key={c.caminho} className="flex flex-wrap items-center gap-1.5" aria-label={`Caminho ${c.caminho}`}>
+            <span className="mr-1 text-xs font-semibold text-lavanda">{c.caminho}.</span>
+            {c.funcionarios.map((id, i) => (
+              <span key={id} className="inline-flex items-center gap-1.5">
+                {i > 0 && <ArrowRight aria-hidden className="size-3.5 text-lavanda" />}
+                <span className={clsx(CHIP, CHIP_TRABALHA, "inline-flex items-center gap-1")}>
+                  {editar && (
+                    <button type="button" aria-label={`${nome(id)} uma posição antes`} disabled={i === 0} className={clsx("rounded disabled:opacity-30", FOCO)} onClick={() => mover(id, -1)}>
+                      <ChevronLeft aria-hidden className="size-3.5" />
+                    </button>
                   )}
-                  <span className={clsx(CHIP, CHIP_TRABALHA)}>{n}</span>
+                  {nome(id)}
+                  {editar && (
+                    <button type="button" aria-label={`${nome(id)} uma posição depois`} disabled={i === c.funcionarios.length - 1} className={clsx("rounded disabled:opacity-30", FOCO)} onClick={() => mover(id, 1)}>
+                      <ChevronRight aria-hidden className="size-3.5" />
+                    </button>
+                  )}
                 </span>
-              ))}
-              <RotateCcw
-                aria-label="volta ao início"
-                className="ml-1 size-3.5 text-lavanda"
-              />
-            </div>
+                {seletor(id, c.caminho)}
+              </span>
+            ))}
+            <RotateCcw aria-label="volta ao início" className="ml-1 size-3.5 text-lavanda" />
+          </div>
+        ))}
+      </div>
+      {fixas.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 text-sm text-lavanda">
+          Folga fixa:
+          {fixas.map((id) => (
+            <span key={id} className="inline-flex items-center gap-1">
+              <span className="text-creme">{nome(id)}</span>
+              {seletor(id, null)}
+            </span>
           ))}
         </div>
-        {fixas.length > 0 && (
-          <p className="mt-3 text-sm text-lavanda">
-            Folga fixa: {fixas.map((m) => m.nome).join(", ")}
-          </p>
-        )}
-        <Dica>
-          A cada semana, cada pessoa assume a folga da próxima posição do
-          caminho. Ao chegar ao fim, volta ao início.
-        </Dica>
-      </Cartao>
-    </div>
+      )}
+      {editar && sujo && (
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 rounded-entrada border border-ouro/40 bg-cartao p-2">
+          <span className="mr-auto text-sm text-lavanda">Caminhos alterados. A escala do mês é recalculada ao salvar.</span>
+          <Botao variante="fantasma" onClick={() => setRascunho(original)}>
+            Descartar
+          </Botao>
+          <Botao carregando={definir.isPending} onClick={() => void salvar()}>
+            Salvar caminhos
+          </Botao>
+        </div>
+      )}
+      <Dica>
+        A cada semana, cada pessoa assume a folga da próxima posição do caminho. Ao chegar ao fim, volta ao início.
+        {editar && " Use as setas para mudar a ordem e a lista para trocar a pessoa de caminho."}
+      </Dica>
+    </Cartao>
   );
 }

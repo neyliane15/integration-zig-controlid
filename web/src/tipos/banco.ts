@@ -1309,6 +1309,9 @@ export interface EscalaDiaMembro {
   motivo: string | null
   /** v3 (§S.11): falta registrada no dia (código FJ/FI) */
   falta?: TipoFalta | null
+  /** cobertura: quem cobre o dia deste funcionário (ele fica de folga) */
+  substituto?: string | null
+  substituto_id?: Uuid | null
 }
 export interface EscalaDiaFuncionario extends EscalaDiaMembro {
   funcionario_id: Uuid
@@ -1329,6 +1332,8 @@ export interface EscalaMembroMes {
   caminho: number | null
   posicao: number | null
   folga_fixa: boolean
+  /** só cobre outras pessoas (entrou pela escala do mês): aparece nos dias em que cobre */
+  cobertura?: boolean
   /** área (1..N) do caminho no mês (rodízio mensal de área); null = folga fixa */
   area?: number | null
   trabalha: number
@@ -1759,6 +1764,7 @@ export interface Rpcs {
     args: { p_ancora: DataISO; p_fase?: number; p_empresa?: Uuid | null }
     retorno: { empresa_id: Uuid; ancora: DataISO; fase: number }
   }
+  escala_substituir: { args: { p_funcionario: Uuid; p_datas: DataISO[]; p_substituto: Uuid | null }; retorno: number }
   escala_definir_areas: { args: { p_setor: Uuid; p_rodizio: boolean; p_areas?: string[] | null }; retorno: null }
   escala_salvar_setor: {
     args: { p_nome: string; p_ordem?: number | null; p_fase?: number; p_setor?: Uuid | null; p_empresa?: Uuid | null }
