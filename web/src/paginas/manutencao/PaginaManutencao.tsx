@@ -265,6 +265,13 @@ function CartaoManutencao({ m, editar, aoEditar }: { m: Manutencao; editar: bool
   )
 }
 
+interface ResultadoPreco {
+  loja: string
+  nome: string
+  preco_centavos: number
+  link: string | null
+}
+
 const UNIDADES = ['un', 'm', 'm²', 'm³', 'kg', 'saco', 'lata', 'L', 'galão', 'rolo', 'caixa', 'barra', 'par']
 const LOJAS = ['Leroy Merlin', 'Telhanorte', 'C&C', 'Obramax', 'Sodimac', 'Casa Show', 'Mercado Livre', 'Loja do bairro']
 const fmtQtd = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 3 })
@@ -345,6 +352,40 @@ function ModalMaterial({ manutencaoId, material, aoFechar }: { manutencaoId: str
   const quantidade = Number(qtd.replace(/\./g, '').replace(',', '.'))
   const regiao = [empresa?.cidade, empresa?.uf].filter(Boolean).join(' ') || null
   const links = nome.trim() ? linksPesquisaPreco(nome, regiao) : []
+  const [busca, setBusca] = useState<{ carregando: boolean; erro: string | null; resultados: ResultadoPreco[] | null; aviso: string | null }>({
+    carregando: false,
+    erro: null,
+    resultados: null,
+    aviso: null,
+  })
+
+  async function buscarPrecos() {
+    setBusca({ carregando: true, erro: null, resultados: null, aviso: null })
+    try {
+      const r = await fetch(`/api/precos?q=${encodeURIComponent(nome.trim())}`, { headers: { Accept: 'application/json' } })
+      if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) throw new Error('A busca automática não está disponível agora.')
+      const d = (await r.json()) as { resultados: ResultadoPreco[]; lojas: { loja: string; ok: boolean }[]; termo_usado?: string }
+      const falhas = d.lojas.filter((l) => !l.ok).map((l) => l.loja)
+      setBusca({
+        carregando: false,
+        erro: null,
+        resultados: d.resultados,
+        aviso: [d.termo_usado ? `Sem resultado com o nome inteiro; buscado "${d.termo_usado}".` : '', falhas.length ? `Não respondeu: ${falhas.join(', ')}.` : '']
+          .filter(Boolean)
+          .join(' ') || null,
+      })
+    } catch (e) {
+      setBusca({ carregando: false, erro: e instanceof Error ? e.message : 'Falha na busca', resultados: null, aviso: null })
+    }
+  }
+
+  function usar(x: ResultadoPreco) {
+    setCotacoes((xs) => {
+      const nova = { loja: x.loja, preco: x.preco_centavos }
+      const vazia = xs.findIndex((c) => !(c.preco ?? 0))
+      return vazia >= 0 ? xs.map((c, j) => (j === vazia ? nova : c)) : [...xs, nova].slice(0, 10)
+    })
+  }
 
   async function enviar() {
     if (!nome.trim()) return avisos.erro('Informe o material')
@@ -420,6 +461,35 @@ function ModalMaterial({ manutencaoId, material, aoFechar }: { manutencaoId: str
             ))}
           </div>
           {!regiao && <p className="mt-2 text-xs text-lavanda">Cadastre a cidade e a UF da empresa em Configurações para pesquisar na sua região.</p>}
+          <div className="mt-3 border-t border-borda pt-3" data-teste="busca-automatica">
+            <Botao variante="secundario" tamanho="p" icone={<Search aria-hidden className="size-4" />} carregando={busca.carregando} onClick={() => void buscarPrecos()}>
+              Buscar preços automaticamente
+            </Botao>
+            <span className="ml-2 text-xs text-lavanda">Telhanorte e Obramax (preço do site)</span>
+            {busca.erro && <p className="mt-2 text-xs text-perigo">{busca.erro}</p>}
+            {busca.aviso && <p className="mt-2 text-xs text-lavanda">{busca.aviso}</p>}
+            {busca.resultados && busca.resultados.length === 0 && <p className="mt-2 text-xs text-lavanda">Nada encontrado. Tente um nome mais simples (ex.: "cimento 50kg").</p>}
+            {busca.resultados && busca.resultados.length > 0 && (
+              <ul className="mt-2 flex max-h-56 flex-col divide-y divide-borda overflow-y-auto">
+                {busca.resultados.map((x, i) => (
+                  <li key={`${x.loja}-${i}`} className="flex items-center gap-2 py-1.5 text-xs">
+                    <span className="min-w-0 flex-1">
+                      <b className="text-creme">{x.loja}</b> <span className="text-lavanda">· {x.nome}</span>
+                    </span>
+                    {x.link && (
+                      <a href={x.link} target="_blank" rel="noreferrer" className={clsx('text-ouro-claro underline', FOCO)}>
+                        ver
+                      </a>
+                    )}
+                    <span className="numero font-semibold whitespace-nowrap text-creme">{formatarCentavos(x.preco_centavos)}</span>
+                    <Botao variante="fantasma" tamanho="p" onClick={() => usar(x)}>
+                      Usar
+                    </Botao>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       )}
 
