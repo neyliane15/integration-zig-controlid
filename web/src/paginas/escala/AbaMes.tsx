@@ -825,7 +825,7 @@ function LinhaMembro({
   tabela: React.RefObject<HTMLDivElement | null>;
 }) {
   const alertas = membro.alertas ?? [];
-  // 5x2: verde = todas as semanas com 2 folgas; vermelho = alguma semana fora; sem bolinha = não conferido
+  // 5x2: vermelho = 7+ dias seguidos sem folga ou menos folgas no mês do que o 5x2 dá; sem bolinha = não conferido
   const nivel = membro.escala_5x2 === true ? "verde" : membro.escala_5x2 === false ? "vermelho" : null;
   const [nome, setNome] = useState(membro.nome);
   useEffect(() => setNome(membro.nome), [membro.nome]);
@@ -836,7 +836,7 @@ function LinhaMembro({
           "sticky left-0 z-10 max-w-[150px] min-w-[118px] truncate border-b sm:max-w-[220px] sm:min-w-[150px] border-borda px-2 py-1 text-xs font-semibold text-creme",
           listrada ? "bg-linha-listrada" : "bg-cartao",
         )}
-        title={[area ? `${membro.nome} · ${area}` : membro.nome, ...(nivel === "verde" ? ["5x2 ok: 2 folgas em todas as semanas"] : alertas.map((a) => a.texto))].join("\n")}
+        title={[area ? `${membro.nome} · ${area}` : membro.nome, ...(nivel === "verde" ? ["5x2 ok"] : alertas.map((a) => a.texto))].join("\n")}
         data-alerta={nivel ?? undefined}
       >
         {nivel && (
@@ -1630,10 +1630,10 @@ function ResumoAlertas({ mes }: { mes: EscalaMes }) {
       {fora > 0 && (
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden className="size-2 rounded-full bg-perigo" />
-          {fora} fora (semana sem 2 folgas)
+          {fora} fora (7+ dias sem folga ou folgas a menos no mês)
         </span>
       )}
-      <span>Passe o mouse no nome para ver a semana.</span>
+      <span>Passe o mouse no nome para ver o motivo.</span>
     </p>
   );
 }

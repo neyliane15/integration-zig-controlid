@@ -989,32 +989,40 @@ begin
   return (
     with calc as materialized (select * from public.escala_calcular(v_empresa, v_ini, v_fim)),
     dias as (select g::date as d from generate_series(v_ini, v_fim, interval '1 day') g),
-    -- regra 5x2: cada semana (segunda a domingo) que toca o mês precisa de 2 folgas (folga ou folga de BH).
-    -- Semanas com férias ou dias fora da escala/vínculo não entram na conta; quem só cobre (cobertura) também não.
-    ext as materialized (
-      select e.funcionario_id, e.data, e.status
-        from public.escala_calcular(v_empresa, v_ini - (extract(isodow from v_ini)::int - 1),
-                                    v_fim + (7 - extract(isodow from v_fim)::int)) e
+    -- regra 5x2 (como funciona no rodízio, em que as folgas mudam de dia de uma semana para outra):
+    --   vermelho = 7+ dias seguidos trabalhando (lei: folga a cada 6 dias) ou menos folgas no mês do que o 5x2 dá
+    --   (2 a cada 7 dias de escala). Folga a mais (feriado, troca) não é problema. Férias e dias fora não contam;
+    --   quem só cobre (cobertura) não é conferido.
+    ext as materialized (select e.funcionario_id, e.data, e.status from public.escala_calcular(v_empresa, v_ini - 6, v_fim) e),
+    seguidos as (
+      select x.funcionario_id, min(x.data) as ini, max(x.data) as fim, count(*)::int as n
+        from (select e.funcionario_id, e.data, e.data - (row_number() over (partition by e.funcionario_id order by e.data))::int as g
+                from ext e where e.status = 'trabalha') x
+       group by x.funcionario_id, x.g
+      having count(*) >= 7 and max(x.data) >= v_ini
     ),
-    semanas as (
-      select e.funcionario_id, e.data - (extract(isodow from e.data)::int - 1) as seg,
-             count(*) filter (where e.status in ('folga', 'banco_horas'))::int as folgas,
-             bool_or(e.status in ('ferias', 'fora')) as fora
-        from ext e
-        join public.escala_membros mm on mm.funcionario_id = e.funcionario_id and mm.empresa_id = v_empresa and not mm.cobertura
-       group by e.funcionario_id, e.data - (extract(isodow from e.data)::int - 1)
+    contas as (
+      select c.funcionario_id,
+             count(*) filter (where c.status in ('trabalha', 'folga', 'banco_horas'))::int as dias,
+             count(*) filter (where c.status in ('folga', 'banco_horas'))::int as folgas
+        from calc c
+        join public.escala_membros mm on mm.funcionario_id = c.funcionario_id and mm.empresa_id = v_empresa and not mm.cobertura
+       group by c.funcionario_id
     ),
     alertas as (
-      select w.funcionario_id,
-             jsonb_agg(jsonb_build_object('nivel', 'vermelho', 'inicio', w.seg, 'fim', w.seg + 6, 'folgas', w.folgas,
-                                          'texto', to_char(w.seg, 'DD/MM') || ' a ' || to_char(w.seg + 6, 'DD/MM') || ': '
-                                                   || w.folgas || case when w.folgas = 1 then ' folga' else ' folgas' end
-                                                   || ' (o 5x2 pede 2)')
-                       order by w.seg) filter (where w.folgas <> 2) as lista,
-             count(*) filter (where not w.fora) as conferidas
-        from semanas w
-       where not w.fora
-       group by w.funcionario_id
+      select ct.funcionario_id, ct.dias,
+             (select jsonb_agg(x.j order by x.ini)
+                from (select sg.ini, jsonb_build_object('nivel', 'vermelho', 'inicio', sg.ini, 'fim', sg.fim,
+                                                        'texto', sg.n || ' dias seguidos sem folga (' || to_char(sg.ini, 'DD/MM')
+                                                                 || ' a ' || to_char(sg.fim, 'DD/MM') || ')') as j
+                        from seguidos sg where sg.funcionario_id = ct.funcionario_id
+                      union all
+                      select v_ini, jsonb_build_object('nivel', 'vermelho', 'inicio', v_ini, 'fim', v_fim, 'folgas', ct.folgas,
+                                                       'texto', 'Só ' || ct.folgas || case when ct.folgas = 1 then ' folga' else ' folgas' end
+                                                                || ' no mês (o 5x2 dá ' || (ct.dias * 2 / 7) || ')')
+                       where ct.dias >= 7 and ct.folgas < ct.dias * 2 / 7) x) as lista
+        from contas ct
+       where ct.dias > 0
     ),
     -- (v3, §S.11) faltas do mês (FJ/FI); tabela da …0290 (função plpgsql: resolvida na execução)
     fal as (select fl.funcionario_id, fl.data, fl.tipo from public.funcionario_faltas fl
@@ -1045,7 +1053,7 @@ begin
                             'cobertura', m.cobertura,
                             'alertas', coalesce((select al.lista from alertas al where al.funcionario_id = m.funcionario_id), '[]'::jsonb),
                             'escala_5x2', case when m.cobertura then null
-                                               when (select al.conferidas from alertas al where al.funcionario_id = m.funcionario_id) > 0
+                                               when exists (select 1 from alertas al where al.funcionario_id = m.funcionario_id)
                                                then not exists (select 1 from alertas al where al.funcionario_id = m.funcionario_id and al.lista is not null)
                                           end,
                             'area', public.escala_area(s.id, m.caminho, v_ini),
