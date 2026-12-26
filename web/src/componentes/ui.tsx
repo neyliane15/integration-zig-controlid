@@ -414,22 +414,37 @@ export function Dica({ children, rotulo = 'Explicação', className }: { childre
     }
   }, [aberta])
   const visivel = aberta || mouse
+  const botao = useRef<HTMLButtonElement>(null)
   const balao = useRef<HTMLSpanElement>(null)
-  const [desvio, setDesvio] = useState(0)
-  // mantém o balão dentro da tela (perto da borda, no celular, ele sairia pela lateral)
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  // o balão vai para o <body> com posição fixa: nada da página (cartões, animação de entrada, overflow) o cobre ou corta;
+  // fica abaixo do (i) e sobe quando não cabe embaixo; nunca sai pelas laterais
   useLayoutEffect(() => {
-    if (!visivel || !balao.current) return setDesvio(0)
-    const r = balao.current.getBoundingClientRect()
-    const margem = 8
-    const largura = window.innerWidth || document.documentElement.clientWidth
-    const centro = r.left - desvio
-    const dir = centro + r.width - (largura - margem)
-    setDesvio(dir > 0 ? -dir : centro < margem ? margem - centro : 0)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!visivel) return setPos(null)
+    const medir = () => {
+      const b = botao.current?.getBoundingClientRect()
+      const t = balao.current?.getBoundingClientRect()
+      if (!b || !t) return
+      const margem = 8
+      const largura = document.documentElement.clientWidth || window.innerWidth
+      const altura = window.innerHeight
+      const left = Math.min(Math.max(margem, b.left + b.width / 2 - t.width / 2), Math.max(margem, largura - margem - t.width))
+      const embaixo = b.bottom + 6
+      const top = embaixo + t.height > altura - margem && b.top - 6 - t.height >= margem ? b.top - 6 - t.height : embaixo
+      setPos({ left, top })
+    }
+    medir()
+    window.addEventListener('scroll', medir, true)
+    window.addEventListener('resize', medir)
+    return () => {
+      window.removeEventListener('scroll', medir, true)
+      window.removeEventListener('resize', medir)
+    }
   }, [visivel])
   return (
     <span ref={ref} className={clsx('relative inline-flex align-middle', className)} onMouseEnter={() => setMouse(true)} onMouseLeave={() => setMouse(false)}>
       <button
+        ref={botao}
         type="button"
         aria-label={rotulo}
         aria-expanded={visivel}
@@ -441,17 +456,19 @@ export function Dica({ children, rotulo = 'Explicação', className }: { childre
         <Info aria-hidden className="size-[18px]" strokeWidth={1.75} />
         <span aria-hidden className="absolute -top-px right-0 size-[7px] rounded-full bg-folga" />
       </button>
-      {visivel && (
-        <span
-          ref={balao}
-          id={id}
-          role="tooltip"
-          style={{ marginLeft: desvio }}
-          className="absolute top-full left-1/2 z-40 mt-1.5 w-max max-w-[min(18rem,80vw)] -translate-x-1/2 rounded-entrada border border-borda bg-cartao px-3 py-2 text-left font-sans text-[13px] leading-snug font-normal tracking-normal text-creme normal-case shadow-cartao"
-        >
-          {children}
-        </span>
-      )}
+      {visivel &&
+        createPortal(
+          <span
+            ref={balao}
+            id={id}
+            role="tooltip"
+            style={{ left: pos?.left ?? 0, top: pos?.top ?? 0, visibility: pos ? 'visible' : 'hidden' }}
+            className="pointer-events-none fixed z-[60] block w-max max-w-[min(20rem,calc(100vw-16px))] rounded-entrada border border-borda bg-cartao px-3 py-2 text-left font-sans text-[13px] leading-snug font-normal tracking-normal whitespace-normal text-creme normal-case shadow-cartao"
+          >
+            {children}
+          </span>,
+          document.body,
+        )}
     </span>
   )
 }
