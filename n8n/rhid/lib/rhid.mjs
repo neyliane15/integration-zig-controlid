@@ -371,6 +371,15 @@ export async function importarBatidasRhid(config, entrada, sessao, deps) {
     equipamentos.push(resumo)
   }
   if (!alvos.length) avisos.push('Nenhum equipamento REP encontrado no RHiD (confira parametros.equipamentos ou a permissão do usuário)')
+  // status e última comunicação dos relógios (alerta de relógio parado); falha aqui não atrapalha as batidas
+  const relogios = equipamentosRhid(dispositivos)
+  if (relogios.length) {
+    try {
+      await deps.rpc('ingestao_rhid_equipamentos', { p_integracao: config.integracao_id, p_equipamentos: relogios })
+    } catch (e) {
+      avisos.push(`Status dos relógios não gravado: ${String(e && e.message ? e.message : e).slice(0, 200)}`)
+    }
+  }
   const errosBanco = equipamentos.flatMap((x) => x.erros || [])
   const falhou = falhas.length > 0
   if (falhou && !equipamentos.some((x) => !x.erro)) {
@@ -384,9 +393,34 @@ export async function importarBatidasRhid(config, entrada, sessao, deps) {
     gravados: tot.gravados,
     ignorados: tot.ignorados,
     erro: falhou ? falhas.slice(0, 3).join(' | ') : errosBanco.length ? `${errosBanco.length} marcação(ões) recusada(s) pelo banco` : null,
-    detalhes: { equipamentos, duplicados: tot.duplicados, sem_funcionario: tot.sem_funcionario, avisos, logins: sessao.logins },
+    detalhes: { equipamentos, relogios, duplicados: tot.duplicados, sem_funcionario: tot.sem_funcionario, avisos, logins: sessao.logins },
     tentativas: sessao.tentativasMax,
   }
+}
+
+/** Data do RHiD ("/Date(1798309470000-0300)/", número em ms ou ISO) → ISO UTC, ou null. */
+export function dataRhid(v) {
+  if (v === null || v === undefined || v === '') return null
+  let ms = NaN
+  if (typeof v === 'number') ms = v
+  else {
+    const m = /\/Date\((-?\d+)/.exec(String(v))
+    ms = m ? Number(m[1]) : Date.parse(String(v))
+  }
+  if (!Number.isFinite(ms) || ms <= 0) return null
+  return new Date(ms).toISOString()
+}
+
+/** Relógios REP do RHiD com status e última comunicação (para o alerta de relógio parado). */
+export function equipamentosRhid(dispositivos) {
+  return (dispositivos || [])
+    .filter((d) => d && RHID_MODELOS_REP.includes(Number(d.model)) && Number(d.id) > 0)
+    .map((d) => ({
+      id: Number(d.id),
+      nome: String(d.name || `Equipamento ${d.id}`).slice(0, 120),
+      status: d.status ? String(d.status).slice(0, 30) : null,
+      ultima_comunicacao: dataRhid(d.lastConnectionDate) || dataRhid(d.lastSyncDate),
+    }))
 }
 
 /** CPF do RHiD (número, perde zeros à esquerda) → 11 dígitos, ou null. */

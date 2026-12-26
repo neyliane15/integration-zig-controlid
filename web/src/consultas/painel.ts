@@ -71,3 +71,13 @@ export function useAvaliacoesGoogle(empresaId: string | null) {
     staleTime: 10 * 60_000,
   })
 }
+
+/** Relógios do RHiD sem comunicação há mais de 6 h (o alerta some sozinho quando o relógio volta). */
+export function useRelogiosSemComunicacao(empresaId: string | null) {
+  return useQuery({
+    queryKey: [...chaves.painel(empresaId), 'relogios'],
+    queryFn: () => chamarRpc('relogios_sem_comunicacao', { p_empresa: empresaId }),
+    enabled: empresaId != null,
+    staleTime: 5 * 60_000,
+  })
+}

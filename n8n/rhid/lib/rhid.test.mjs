@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import {
   validarConfigRhid, planoRhid, requisicaoLoginRhid, tokenDoLoginRhid, registrosRhid, textoAfdRhid, empresasRhid, alvosRhid,
   janelaRhid, requisicaoAfdRhid, abrirSessaoRhid, importarPessoasRhid, importarBatidasRhid, juntarSaidasRhid, RHID_BASE_PADRAO,
+  dataRhid, equipamentosRhid,
   cpfRhid, toleranciasTurnoRhid, deveImportarHorariosRhid, janelaHorariosRhid, diasApuracaoRhid, importarHorariosRhid,
 } from './rhid.mjs'
 import { lerAfd, resumoAfd } from '../../controlid/lib/afd.mjs'
@@ -103,7 +104,9 @@ test('amostra real do RHiD (REP-P, latin-1, tipos 1/2/5, assinatura): sem marca�
 
 test('ponta a ponta (HTTP): login → pessoas → equipamentos → AFD REP + REP-P + coletor → lotes; cursor; 401 renova o login', async () => {
   const gravadas = []
+  const relogios = []
   const rpc = async (nome, args) => {
+    if (nome === 'ingestao_rhid_equipamentos') return relogios.push(...args.p_equipamentos), relogios.length
     if (nome === 'ingestao_rhid_pessoas') return { lidos: args.p_pessoas.length, gravados: args.p_pessoas.length, ignorados: 0 }
     if (nome === 'ingestao_rhid_batidas') {
       gravadas.push(...args.p_marcacoes.map((m) => ({ ...m, equip: args.p_equipamento })))
@@ -124,6 +127,8 @@ test('ponta a ponta (HTTP): login → pessoas → equipamentos → AFD REP + REP
   assert.equal(porEquip['99000001'].length, porEquip.c99000001.length, 'coletor repete as do REP-P (o banco deduplica)')
   assert.ok(porEquip['99000001'].every((m) => m.cpf === '71428793860' && m.nsr >= 350), 'REP-P: tipo 7 da cozinha')
   assert.equal(b.lidos, gravadas.length)
+  assert.ok(relogios.length >= 1 && relogios.every((r) => r.id > 0 && r.nome), 'status dos relógios gravado')
+  assert.deepEqual(b.detalhes.avisos, [])
   const eq55 = b.detalhes.equipamentos.find((e) => e.chave === '55')
   assert.equal(eq55.janela.modo, 'retroativo')
   assert.ok(eq55.paginas >= 1 && eq55.ultimo_nsr > 0)
@@ -281,4 +286,32 @@ test('workflow "MDG · RHiD · Importar" no simulador + despacho pela fila e pel
   } finally {
     await sb.fechar()
   }
+})
+
+test('relógios do RHiD: data /Date(...)/ e só REPs, com status e última comunicação', () => {
+  assert.equal(dataRhid('/Date(1798309470000-0300)/'), '2026-12-26T18:24:30.000Z')
+  assert.equal(dataRhid(1798309470000), '2026-12-26T18:24:30.000Z')
+  assert.equal(dataRhid('2026-12-14T10:15:04-03:00'), '2026-12-14T13:15:04.000Z')
+  assert.equal(dataRhid(null), null)
+  assert.equal(dataRhid('/Date(-1)/'), null)
+  const r = equipamentosRhid([
+    { id: 3, model: 1, name: 'REP TOKITO NOVO', status: 'ERRO', lastConnectionDate: '/Date(1797254104000-0300)/', serial: 'x' },
+    { id: 9, model: 5, name: 'REP-P' },
+    { id: 4, model: 2, name: '', lastSyncDate: '/Date(1798309470000-0300)/' },
+  ])
+  assert.deepEqual(r, [
+    { id: 3, nome: 'REP TOKITO NOVO', status: 'ERRO', ultima_comunicacao: '2026-12-14T13:15:04.000Z' },
+    { id: 4, nome: 'Equipamento 4', status: null, ultima_comunicacao: '2026-12-26T18:24:30.000Z' },
+  ])
+})
+
+test('status dos relógios: falha ao gravar vira aviso e não derruba as batidas', async () => {
+  const sessao = { base: RHID_BASE_PADRAO, logins: 1, tentativasMax: 1, chamar: async () => '', listar: async () => [{ id: 7, model: 1, name: 'R7' }] }
+  const rpc = async (nome) => {
+    if (nome === 'ingestao_rhid_equipamentos') throw new Error('function not found')
+    return { gravados: 0 }
+  }
+  const b = await importarBatidasRhid(configMock({ incluir_rep_p: false }), {}, sessao, { rpc, lerAfd: () => ({ marcacoes: [], ignoradas: [] }) })
+  assert.equal(b.status, 'sucesso')
+  assert.ok(b.detalhes.avisos.some((a) => a.startsWith('Status dos relógios não gravado')))
 })
