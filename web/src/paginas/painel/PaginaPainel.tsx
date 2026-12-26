@@ -10,6 +10,7 @@ import { useAvisos } from '@/componentes/avisos'
 import { BotaoSincronizar, IconeIntegracao, SeloStatusIntegracao } from '@/componentes/integracoes/comum'
 import { useAvaliacoesGoogle, useMudarStatusTarefa, usePainel, useTarefasDoPainel, type TarefaPainel } from '@/consultas/painel'
 import { CartaoAvaliacoesGoogle } from '@/componentes/dominio/AvaliacoesGoogle'
+import { AvisoRelogios } from '@/componentes/dominio/AvisoRelogios'
 import { formatarCentavos, formatarDataCurta, formatarRelativo } from '@/lib/formato'
 import { rotuloStatusReserva, rotuloTipoOcorrencia } from '@/lib/rotulos'
 import { podeOperar } from '@/lib/permissoes'
@@ -60,6 +61,7 @@ export function PaginaPainel() {
         <EsqueletoPainel />
       ) : (
         <div className="flex flex-col gap-5">
+          <AvisoRelogios empresaId={empresaId} />
           <Indicadores p={p} />
           <div className="grid gap-5 lg:grid-cols-[1.25fr_1fr]">
             <div className="flex min-w-0 flex-col gap-5">

@@ -15,6 +15,7 @@ import { formatarData, formatarMinutos, normalizar, somarDias } from '@/lib/form
 import { rotuloDiaSemana } from '@/lib/rotulos'
 import { batidasValidas, dataValida, identificarFaltantes } from '@/lib/ponto'
 import { ModalImportarAfd } from '@/componentes/dominio/ImportarAfd'
+import { AvisoRelogios } from '@/componentes/dominio/AvisoRelogios'
 import { ModalIncluirBatida } from './ModaisPonto'
 
 interface LinhaTela extends LinhaPontoDiaEmpresa {
@@ -34,7 +35,7 @@ export function PaginaPontoDia() {
   const operar = podeOperar(perfil.papel)
   const avisos = useAvisos()
   const navegar = useNavigate()
-  const { hoje, fuso, virada } = useContextoEmpresa()
+  const { hoje, fuso, virada, empresaId } = useContextoEmpresa()
   const [params, setParams] = useSearchParams()
   const dataParam = params.get('data')
   const data = dataValida(dataParam) ? dataParam : hoje
@@ -193,6 +194,8 @@ export function PaginaPontoDia() {
           </>
         }
       />
+
+      <AvisoRelogios empresaId={empresaId} className="mb-5" />
 
       <nav aria-label="Escolher dia" className="mb-5 flex flex-wrap items-end gap-2">
         <Botao variante="secundario" aria-label="Dia anterior" icone={<ChevronLeft aria-hidden className="size-4" />} onClick={() => irPara(somarDias(data, -1))} />

@@ -1499,6 +1499,7 @@ export interface Rpcs {
   }
   ponto_integracao_arquivo: { args: { p_empresa?: Uuid | null }; retorno: Uuid }
   integracao_trocar_para_rhid: { args: { p_integracao: Uuid; p_nome?: string | null }; retorno: Uuid }
+  relogios_sem_comunicacao: { args: { p_empresa?: Uuid | null; p_horas?: number }; retorno: RelogioSemComunicacao[] }
   avaliacoes_google_resumo: { args: { p_empresa?: Uuid | null; p_limite?: number }; retorno: AvaliacoesGoogle | null }
   ponto_importar_afd: {
     args: {
@@ -1892,4 +1893,13 @@ export interface AvaliacoesGoogle {
   lido_em: string | null
   ultimo_erro: string | null
   ultimas: AvaliacaoGoogle[]
+}
+
+/** Relógio do RHiD em uso que parou de se comunicar (relogios_sem_comunicacao). */
+export interface RelogioSemComunicacao {
+  integracao_id: Uuid
+  id: number
+  nome: string
+  status: string | null
+  ultima_comunicacao: string
 }
