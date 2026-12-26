@@ -1812,6 +1812,7 @@ export interface Rpcs {
   }
   escala_definir_membros: { args: { p_setor: Uuid; p_membros: EscalaMembroEntrada[] }; retorno: number }
   escala_remover_membro: { args: { p_funcionario: Uuid }; retorno: null }
+  escala_mover_linha: { args: { p_funcionario: Uuid; p_setor: Uuid; p_antes?: Uuid | null }; retorno: null }
   escala_adicionar_funcionario: {
     args: {
       p_setor: Uuid

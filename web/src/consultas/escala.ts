@@ -438,6 +438,13 @@ export function useDefinirMembros() {
   );
 }
 
+/** move a linha da pessoa na planilha: antes de outra pessoa (ou no fim) de um setor; trocar de setor reapura o rodízio */
+export function useMoverLinha() {
+  return useMutacaoEscala((a: { funcionarioId: string; setorId: string; antesDe: string | null }) =>
+    chamarRpc("escala_mover_linha", { p_funcionario: a.funcionarioId, p_setor: a.setorId, p_antes: a.antesDe }),
+  );
+}
+
 export function useRemoverMembro() {
   return useMutacaoEscala((funcionarioId: string) =>
     chamarRpc("escala_remover_membro", { p_funcionario: funcionarioId }),

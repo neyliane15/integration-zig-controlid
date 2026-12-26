@@ -20,6 +20,7 @@ import {
   ClipboardCopy,
   FileDown,
   FileUp,
+  GripVertical,
   Plus,
   Repeat,
   UserX,
@@ -34,6 +35,8 @@ import {
   Selecao,
   Entrada,
   Vazio,
+  Modal,
+  Campo,
 } from "@/componentes/ui";
 import { useAvisos } from "@/componentes/avisos";
 import type {
@@ -50,6 +53,7 @@ import {
   useSalvarMembro,
   useAdicionarFuncionarioEscala,
   useTrocarFolga,
+  useMoverLinha,
 } from "@/consultas/escala";
 import {
   useFaltas,
@@ -180,6 +184,8 @@ export function AbaMes({
   }, []);
   const avisos = useAvisos();
   const [sel, setSel] = useState<Selecionada | null>(null);
+  /** pessoa cuja linha está sendo movida (janela Mover linha) */
+  const [mover, setMover] = useState<EscalaMembroMes | null>(null);
   /** célula em que digitaram FJ: o painel abre o formulário de motivo */
   const [pedirJustificativa, setPedirJustificativa] = useState<string | null>(
     null,
@@ -217,6 +223,7 @@ export function AbaMes({
     (cab.lastChild as HTMLElement).textContent = titulo;
     caixa.appendChild(cab);
     const copia = grade.cloneNode(true) as HTMLElement;
+    copia.querySelectorAll("[data-mover]").forEach((e) => e.remove());
     const moldura = document.createElement("div");
     moldura.className = "rounded-entrada border border-borda";
     moldura.appendChild(copia);
@@ -724,6 +731,7 @@ export function AbaMes({
                         }
                         aoConfirmar={(j, t) => confirmarCelula(s, x, inicio + k, j, t)}
                         aoRenomear={(nome) => renomear(x, nome)}
+                        aoMover={() => setMover(x)}
                         tabela={tabela}
                       />
                     )),
@@ -781,11 +789,94 @@ export function AbaMes({
           )}
         </>
       )}
+      {mover && m && <MoverLinha m={m} membro={mover} aoFechar={() => setMover(null)} />}
     </Cartao>
   );
 }
 
 // ------------------------------------------------------------------ linha / célula
+
+/** Janela "Mover linha": escolhe o setor e antes de quem a linha entra (ou no fim). */
+function MoverLinha({ m, membro, aoFechar }: { m: EscalaMes; membro: EscalaMembroMes; aoFechar(): void }) {
+  const mover = useMoverLinha();
+  const avisos = useAvisos();
+  const origem = m.setores.find((s) => s.membros.some((x) => x.funcionario_id === membro.funcionario_id));
+  const [setorId, setSetorId] = useState(origem?.id ?? m.setores[0]?.id ?? "");
+  const destino = m.setores.find((s) => s.id === setorId);
+  const outros = (destino?.membros ?? []).filter((x) => x.funcionario_id !== membro.funcionario_id);
+  // padrão: a posição em que ela já está (a linha seguinte), ou o fim em outro setor
+  const proxima = (() => {
+    if (!origem || origem.id !== setorId) return "";
+    const i = origem.membros.findIndex((x) => x.funcionario_id === membro.funcionario_id);
+    return origem.membros[i + 1]?.funcionario_id ?? "";
+  })();
+  const [antes, setAntes] = useState(proxima);
+  useEffect(() => setAntes(proxima), [setorId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const trocaSetor = origem != null && origem.id !== setorId;
+  const semMudanca = !trocaSetor && antes === proxima;
+
+  function confirmar() {
+    if (!destino) return;
+    mover.mutate(
+      { funcionarioId: membro.funcionario_id, setorId: destino.id, antesDe: antes || null },
+      {
+        onSuccess: () => {
+          avisos.sucesso(trocaSetor ? `${membro.nome} foi para o ${destino.nome}.` : `Linha de ${membro.nome} movida.`);
+          aoFechar();
+        },
+        onError: (e) => avisos.erro(e),
+      },
+    );
+  }
+
+  return (
+    <Modal
+      aberto
+      aoFechar={aoFechar}
+      titulo={`Mover a linha de ${membro.nome}`}
+      largura="p"
+      rodape={
+        <>
+          <Botao variante="secundario" onClick={aoFechar}>
+            Cancelar
+          </Botao>
+          <Botao onClick={confirmar} carregando={mover.isPending} disabled={semMudanca || !destino}>
+            Mover
+          </Botao>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <Campo rotulo="Setor" htmlFor="mover-setor">
+          <Selecao id="mover-setor" value={setorId} onChange={(e) => setSetorId(e.target.value)}>
+            {m.setores.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.nome}
+                {s.id === origem?.id ? " (atual)" : ""}
+              </option>
+            ))}
+          </Selecao>
+        </Campo>
+        <Campo rotulo="Posição" htmlFor="mover-antes">
+          <Selecao id="mover-antes" value={antes} onChange={(e) => setAntes(e.target.value)}>
+            {outros.map((x) => (
+              <option key={x.funcionario_id} value={x.funcionario_id}>
+                Antes de {x.nome}
+              </option>
+            ))}
+            <option value="">No fim do {destino?.nome ?? "setor"}</option>
+          </Selecao>
+        </Campo>
+        {trocaSetor && (
+          <p className="rounded-entrada border border-alerta/40 bg-alerta/10 px-3 py-2 text-sm text-creme">
+            Ao trocar de setor, as folgas de {membro.nome} passam a seguir o rodízio do {destino?.nome}, e o rodízio do{" "}
+            {origem?.nome} se ajusta sem ela. Os dias marcados à mão continuam. Confira a grade depois.
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
 
 /** nome da área do caminho no mês (só quando o setor usa áreas: nomes definidos ou rodízio ligado) */
 function nomeArea(s: EscalaSetorMes, area: number | null | undefined): string | null {
@@ -806,10 +897,12 @@ function LinhaMembro({
   aoSelecionar,
   aoConfirmar,
   aoRenomear,
+  aoMover,
   tabela,
 }: {
   membro: EscalaMembroMes;
   aoRenomear(nome: string): void;
+  aoMover(): void;
   /** área do mês (rodízio de área) */
   area?: string | null;
   /** linhas alternadas em dois tons (como "formatar como tabela" do Excel) */
@@ -845,6 +938,18 @@ function LinhaMembro({
             aria-label={nivel === "verde" ? "5x2 ok" : `Fora do 5x2: ${alertas.map((a) => a.texto).join("; ")}`}
             className={clsx("mr-1.5 inline-block size-2 rounded-full align-middle", nivel === "vermelho" ? "bg-perigo" : "bg-sucesso")}
           />
+        )}
+        {editar && (
+          <button
+            type="button"
+            onClick={aoMover}
+            data-mover=""
+            aria-label={`Mover a linha de ${membro.nome}`}
+            title="Mover a linha (outra posição ou outro setor)"
+            className={clsx("-ml-1 mr-0.5 inline-grid size-5 place-items-center rounded align-middle text-lavanda hover:bg-entrada hover:text-creme", FOCO)}
+          >
+            <GripVertical aria-hidden className="size-3.5" />
+          </button>
         )}
         {editar ? (
           <input
