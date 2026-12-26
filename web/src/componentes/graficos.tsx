@@ -31,15 +31,19 @@ export function GraficoColunas({
   formatarEixo,
   altura = 200,
   rotuloA11y,
+  comparar,
 }: {
   pontos: PontoColuna[]
   formatar(v: number): string
   formatarEixo?(v: number): string
   altura?: number
   rotuloA11y: string
+  /** segunda série no mesmo eixo, alinhada pela posição (dia 1 com dia 1): linha tracejada neutra + legenda */
+  comparar?: { valores: (number | null)[]; rotulo: string; rotuloAtual: string; titulos?: string[] }
 }) {
   const [ativo, setAtivo] = useState<number | null>(null)
-  const max = topoBonito(Math.max(0, ...pontos.map((p) => p.valor)))
+  const cmp = comparar?.valores.slice(0, pontos.length) ?? []
+  const max = topoBonito(Math.max(0, ...pontos.map((p) => p.valor), ...cmp.map((v) => v ?? 0)))
   const ticks = [0, max / 2, max]
   const L = 56 // espaço do eixo
   const W = 640
@@ -51,8 +55,31 @@ export function GraficoColunas({
   const y = (v: number) => base - (Math.max(0, v) / max) * (base - 8)
   const fe = formatarEixo ?? formatar
   const a = ativo != null ? pontos[ativo] : null
+  const xc = (i: number) => L + i * larg + larg / 2
+  const trilha = cmp
+    .map((v, i) => (v == null ? null : `${xc(i).toFixed(1)},${y(v).toFixed(1)}`))
+    .reduce<string[][]>((acc, pt) => {
+      if (pt == null) acc.push([])
+      else acc[acc.length - 1]!.push(pt)
+      return acc
+    }, [[]])
+    .filter((seg) => seg.length > 0)
   return (
     <div className="relative min-w-0">
+      {comparar && (
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-lavanda" aria-hidden>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block size-2.5 rounded-sm bg-ouro" />
+            {comparar.rotuloAtual}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <svg width="18" height="8" className="overflow-visible">
+              <line x1="0" x2="18" y1="4" y2="4" className="stroke-lavanda" strokeWidth={2} strokeDasharray="4 3" />
+            </svg>
+            {comparar.rotulo}
+          </span>
+        </div>
+      )}
       <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label={rotuloA11y} onMouseLeave={() => setAtivo(null)}>
         {ticks.map((t) => (
           <g key={t}>
@@ -97,6 +124,14 @@ export function GraficoColunas({
           )
         })}
         <line x1={L} x2={W} y1={base} y2={base} className="stroke-borda-forte" strokeWidth={1} />
+        {trilha.map((seg, k) =>
+          seg.length > 1 ? (
+            <polyline key={k} points={seg.join(' ')} fill="none" className="pointer-events-none stroke-lavanda" strokeWidth={2} strokeDasharray="5 4" strokeLinejoin="round" />
+          ) : null,
+        )}
+        {ativo != null && cmp[ativo] != null && (
+          <circle cx={xc(ativo)} cy={y(cmp[ativo]!)} r={4} className="pointer-events-none fill-lavanda stroke-cartao" strokeWidth={2} />
+        )}
       </svg>
       {a && (
         <div
@@ -106,6 +141,11 @@ export function GraficoColunas({
         >
           <p className="text-lavanda">{a.titulo ?? a.rotulo}</p>
           <p className="numero font-semibold text-creme">{formatar(a.valor)}</p>
+          {comparar && (
+            <p className="numero mt-0.5 text-lavanda">
+              {comparar.titulos?.[ativo!] ?? comparar.rotulo}: {cmp[ativo!] == null ? '—' : formatar(cmp[ativo!]!)}
+            </p>
+          )}
         </div>
       )}
     </div>

@@ -39,7 +39,7 @@ export function PaginaConfiguracoes() {
             Configura<span className="titulo-italico">ções</span>
           </>
         }
-        subtitulo="Como o seu estabelecimento funciona: dia de trabalho, comissão e regras do ponto."
+        explicacao="Como o seu estabelecimento funciona: dia de trabalho, comissão e regras do ponto."
       />
       <div className="flex flex-col gap-5">
         {empresa ? <FormularioEmpresa key={empresa.atualizado_em} empresa={empresa} editavel={podeAdministrar(perfil.papel)} /> : <Carregando />}

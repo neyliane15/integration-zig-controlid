@@ -122,7 +122,7 @@ export function PaginaReservas() {
             Reservas <span className="titulo-italico">{inicio === fim ? (inicio === hoje ? 'de hoje' : `de ${formatarData(inicio)}`) : 'do período'}</span>
           </>
         }
-        subtitulo="Da Tagme, lançadas à mão ou importadas do CSV exportado no painel da Tagme."
+        explicacao="Da Tagme, lançadas à mão ou importadas do CSV exportado no painel da Tagme."
         acoes={
           operar && (
             <>

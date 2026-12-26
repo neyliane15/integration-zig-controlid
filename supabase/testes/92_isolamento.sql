@@ -84,6 +84,14 @@ begin
     (a, 'a9600000-0000-4000-8000-00000000000a', 100), (b, 'a9600000-0000-4000-8000-00000000000b', 200);
   insert into public.manutencao_materiais (empresa_id, manutencao_id, nome) values
     (a, 'a9600000-0000-4000-8000-00000000000a', 'Iso A'), (b, 'a9600000-0000-4000-8000-00000000000b', 'Iso B');
+  -- avaliações do Google: integração google e uma avaliação por empresa, direto nas tabelas
+  insert into public.integracoes (id, empresa_id, tipo, nome) values
+    ('a9700000-0000-4000-8000-00000000000a', a, 'google', 'Google A'),
+    ('a9700000-0000-4000-8000-00000000000b', b, 'google', 'Google B')
+  on conflict do nothing;
+  insert into public.google_avaliacoes (empresa_id, integracao_id, id_externo, autor, nota) values
+    (a, 'a9700000-0000-4000-8000-00000000000a', 'iso-a', 'Iso A', 5), (b, 'a9700000-0000-4000-8000-00000000000b', 'iso-b', 'Iso B', 4)
+  on conflict do nothing;
   -- dia de comissão marcado à mão: direto na tabela, nos fechamentos da carga demo
   insert into public.comissao_presenca_manual (fechamento_id, empresa_id, funcionario_id, data, presente)
   select fc.id, fc.empresa_id, x.f, fc.data_inicio, false

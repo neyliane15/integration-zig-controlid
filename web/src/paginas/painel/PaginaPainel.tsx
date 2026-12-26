@@ -2,18 +2,23 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import clsx from 'clsx'
-import { AlertTriangle, ArrowRight, CalendarCheck, Check, ListChecks, PlugZap, ShieldAlert, Users } from 'lucide-react'
+import { AlertTriangle, ArrowRight, CalendarCheck, Check, ChevronDown, ListChecks, PlugZap, ShieldAlert, Users } from 'lucide-react'
 import type { PainelDoDia } from '@/tipos/banco'
 import { Botao, Cartao, CabecalhoPagina, ErroCarga, Esqueleto, FOCO, Indicador, Selo, Vazio } from '@/componentes/ui'
 import { LinhaOcorrenciaPonto, ModalOcorrencia } from '@/componentes/dominio/Ocorrencias'
 import { useAvisos } from '@/componentes/avisos'
 import { BotaoSincronizar, IconeIntegracao, SeloStatusIntegracao } from '@/componentes/integracoes/comum'
-import { useMudarStatusTarefa, usePainel, useTarefasDoPainel, type TarefaPainel } from '@/consultas/painel'
+import { useAvaliacoesGoogle, useMudarStatusTarefa, usePainel, useTarefasDoPainel, type TarefaPainel } from '@/consultas/painel'
+import { CartaoAvaliacoesGoogle } from '@/componentes/dominio/AvaliacoesGoogle'
 import { formatarCentavos, formatarDataCurta, formatarRelativo } from '@/lib/formato'
 import { rotuloStatusReserva, rotuloTipoOcorrencia } from '@/lib/rotulos'
 import { podeOperar } from '@/lib/permissoes'
 import { rotuloBatidaEsperada, rotuloPrioridade, rotuloTipoAlarme } from '@/lib/rotulos'
 import { useEmpresaAtual, usePerfil } from '@/lib/sessao'
+import { useContextoEmpresa } from '@/consultas/funcionarios'
+import { useTarefasPendentes } from '@/consultas/tarefas'
+import { horaLocal } from '@/lib/tarefas'
+import { ListaPendentes, separarPendentes } from '@/paginas/tarefas/Pendencias'
 
 function saudacao(agora = new Date()): string {
   const h = agora.getHours()
@@ -34,6 +39,7 @@ export function PaginaPainel() {
   const painel = usePainel(empresaId)
   const primeiroNome = perfil.nome.split(' ')[0] ?? perfil.nome
   const p = painel.data
+  const google = useAvaliacoesGoogle(empresaId)
 
   return (
     <div className="surgir">
@@ -44,7 +50,7 @@ export function PaginaPainel() {
             {saudacao()}, <span className="titulo-italico">{primeiroNome}.</span>
           </>
         }
-        subtitulo={empresa ? `Tudo o que importa hoje no ${empresa.nome}.` : 'Tudo o que importa hoje na sua loja.'}
+        explicacao={empresa ? `Tudo o que importa hoje no ${empresa.nome}.` : 'Tudo o que importa hoje na sua loja.'}
         acoes={podeOperar(perfil.papel) ? <AtalhoOcorrencia /> : undefined}
       />
 
@@ -63,6 +69,7 @@ export function PaginaPainel() {
             </div>
             <div className="flex min-w-0 flex-col gap-5">
               {p.reservas && <CartaoReservas r={p.reservas} />}
+              {google.data && <CartaoAvaliacoesGoogle g={google.data} />}
               <CartaoPresenca p={p} />
               <CartaoSincronizacao empresaId={empresaId} p={p} podeSincronizar={podeOperar(perfil.papel)} />
             </div>
@@ -202,6 +209,10 @@ function CartaoTarefas({ empresaId, p }: { empresaId: string | null; p: PainelDo
   const mudar = useMudarStatusTarefa()
   const avisos = useAvisos()
   const { total, concluidas, atrasadas } = p.tarefas
+  const { fuso } = useContextoEmpresa()
+  const [verAtrasadas, setVerAtrasadas] = useState(false)
+  const pendentes = useTarefasPendentes(p.dia_trabalho ?? '')
+  const listaAtrasadas = separarPendentes(pendentes.data ?? [], p.dia_trabalho ?? '', horaLocal(fuso), null).atrasadas
   const pct = total > 0 ? Math.round((concluidas / total) * 100) : 0
   const lista = (tarefas.data ?? []).slice(0, 6)
 
@@ -218,11 +229,29 @@ function CartaoTarefas({ empresaId, p }: { empresaId: string | null; p: PainelDo
       titulo={
         <span className="flex items-center gap-3">
           Tarefas de hoje
-          {atrasadas > 0 && <Selo tom="perigo">{atrasadas} atrasada{atrasadas > 1 ? 's' : ''}</Selo>}
+          {atrasadas > 0 && (
+            <button
+              type="button"
+              aria-expanded={verAtrasadas}
+              onClick={() => setVerAtrasadas((v) => !v)}
+              className={clsx('rounded-pilula', FOCO)}
+              title="Ver quais são"
+            >
+              <Selo tom="perigo">
+                {atrasadas} atrasada{atrasadas > 1 ? 's' : ''}
+                <ChevronDown aria-hidden className={clsx('transition-transform', verAtrasadas && 'rotate-180')} />
+              </Selo>
+            </button>
+          )}
         </span>
       }
       acoes={<LinkCartao para="/tarefas">Abrir tarefas</LinkCartao>}
     >
+      {verAtrasadas && atrasadas > 0 && (
+        <div className="mb-4 rounded-entrada border border-perigo/40 bg-perigo/5 p-1" aria-label="Tarefas atrasadas">
+          <ListaPendentes tarefas={listaAtrasadas} vazio={pendentes.isPending ? 'Carregando…' : 'Nenhuma atrasada agora.'} />
+        </div>
+      )}
       <div className="mb-4 flex items-center gap-4">
         <div className="h-2 flex-1 overflow-hidden rounded-pilula bg-cartao-2" role="progressbar" aria-label="Tarefas concluídas" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
           <div className="h-full rounded-pilula bg-ouro transition-all" style={{ width: `${pct}%` }} />
@@ -301,7 +330,7 @@ function CartaoSincronizacao({ empresaId, p, podeSincronizar }: { empresaId: str
                   <p className="min-w-0 text-xs text-lavanda">
                     {s.ultimo_sucesso_em ? `Último sucesso ${formatarRelativo(s.ultimo_sucesso_em)}` : 'Ainda sem sucesso'}
                   </p>
-                  {podeSincronizar && s.ativa && !s.por_arquivo && (
+                  {podeSincronizar && s.ativa && !s.por_arquivo && s.tipo !== 'google' && (
                     <BotaoSincronizar empresaId={empresaId} integracaoId={s.integracao_id} rotulo="Sincronizar" variante="fantasma" desabilitado={s.executando} />
                   )}
                   {podeSincronizar && s.ativa && s.por_arquivo && (

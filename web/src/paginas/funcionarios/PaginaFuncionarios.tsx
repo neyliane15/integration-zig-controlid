@@ -166,7 +166,7 @@ export function PaginaFuncionarios() {
             Funcionários <span className="titulo-italico">da casa</span>
           </>
         }
-        subtitulo="Cadastro, vínculos com o Control iD e a Zig, pontos de comissão e jornada."
+        explicacao="Cadastro, vínculos com o Control iD e a Zig, pontos de comissão e jornada."
         acoes={
           <>
             <BotaoLink to="/funcionarios/jornadas" icone={<CalendarClock aria-hidden />}>

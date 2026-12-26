@@ -127,7 +127,7 @@ export function PaginaIntegracao() {
                 Importar AFD
               </Botao>
             )}
-            {i.ativa && !porArquivo && <BotaoSincronizar empresaId={empresaId} integracaoId={i.id} tamanho="m" desabilitado={executando} />}
+            {i.ativa && !porArquivo && i.tipo !== 'google' && <BotaoSincronizar empresaId={empresaId} integracaoId={i.id} tamanho="m" desabilitado={executando} />}
             {admin && (
               <Botao variante="perigo" icone={<Trash2 aria-hidden />} onClick={apagar} carregando={excluir.isPending}>
                 Excluir

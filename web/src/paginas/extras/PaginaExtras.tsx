@@ -40,7 +40,7 @@ export function PaginaExtras() {
             Extras <span className="titulo-italico">e gastos</span>
           </>
         }
-        subtitulo="Freelas e diaristas: cadastro, dias trabalhados (que entram na comissão do dia) e o quanto a equipe custou no período."
+        explicacao="Freelas e diaristas: cadastro, dias trabalhados (que entram na comissão do dia) e o quanto a equipe custou no período."
       />
       <Abas<Aba>
         abas={[

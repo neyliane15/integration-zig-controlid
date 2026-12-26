@@ -16,7 +16,7 @@ export type Minutos = number
 
 // ---------------------------------------------------------------------- enums
 export type Papel = 'master' | 'administrador' | 'gerente' | 'leitura'
-export type TipoIntegracao = 'zig' | 'controlid_acesso' | 'controlid_rep' | 'tagme' | 'rhid'
+export type TipoIntegracao = 'zig' | 'controlid_acesso' | 'controlid_rep' | 'tagme' | 'rhid' | 'google'
 export type StatusUltimaExecucao = 'sucesso' | 'parcial' | 'erro'
 export type EscopoSync =
   | 'tudo'
@@ -43,6 +43,8 @@ export type TipoExecucao =
   | 'tagme_importar'
   | 'rhid_pessoas'
   | 'rhid_batidas'
+  | 'rhid_horarios'
+  | 'google_avaliacoes'
 export type GatilhoExecucao = 'agendado' | 'manual' | 'webhook'
 export type StatusExecucao = 'executando' | 'sucesso' | 'parcial' | 'erro'
 export type VinculoControlId = 'automatico' | 'manual'
@@ -238,14 +240,21 @@ export interface ParametrosRhid {
   substitui?: string
   [chave: string]: unknown
 }
-export type ParametrosIntegracao = ParametrosZig | ParametrosControlIdAcesso | ParametrosControlIdRep | ParametrosTagme | ParametrosRhid
+/** Google (avaliações da loja): busca = nome + cidade; place_id achado na 1ª leitura (apague para buscar de novo). */
+export interface ParametrosGoogle {
+  busca?: string
+  place_id?: string
+  [chave: string]: unknown
+}
+export type ParametrosIntegracao = ParametrosZig | ParametrosControlIdAcesso | ParametrosControlIdRep | ParametrosTagme | ParametrosRhid | ParametrosGoogle
 
 /** Chaves de segredo permitidas por tipo (§11.1). Valores nunca voltam ao front. */
 export type ChaveSegredoZig = 'token'
 export type ChaveSegredoControlId = 'url' | 'login' | 'senha'
 export type ChaveSegredoTagme = 'token' | 'cliente_id' | 'cliente_segredo'
 export type ChaveSegredoRhid = 'email' | 'senha' | 'dominio'
-export type ChaveSegredo = ChaveSegredoZig | ChaveSegredoControlId | ChaveSegredoTagme | ChaveSegredoRhid
+export type ChaveSegredoGoogle = 'chave'
+export type ChaveSegredo = ChaveSegredoZig | ChaveSegredoControlId | ChaveSegredoTagme | ChaveSegredoRhid | ChaveSegredoGoogle
 
 export interface Integracao {
   id: Uuid
@@ -1490,6 +1499,7 @@ export interface Rpcs {
   }
   ponto_integracao_arquivo: { args: { p_empresa?: Uuid | null }; retorno: Uuid }
   integracao_trocar_para_rhid: { args: { p_integracao: Uuid; p_nome?: string | null }; retorno: Uuid }
+  avaliacoes_google_resumo: { args: { p_empresa?: Uuid | null; p_limite?: number }; retorno: AvaliacoesGoogle | null }
   ponto_importar_afd: {
     args: {
       p_integracao: Uuid
@@ -1861,3 +1871,24 @@ export interface Rpcs {
 }
 
 export type NomeRpc = keyof Rpcs
+
+/** Avaliações do Google da loja (avaliacoes_google_resumo). */
+export interface AvaliacaoGoogle {
+  id: Uuid
+  autor: string | null
+  autor_foto: string | null
+  nota: number | null
+  texto: string | null
+  publicada_em: string | null
+  link: string | null
+}
+export interface AvaliacoesGoogle {
+  integracao_id: Uuid
+  nome: string | null
+  nota: number | null
+  total: number | null
+  url: string | null
+  lido_em: string | null
+  ultimo_erro: string | null
+  ultimas: AvaliacaoGoogle[]
+}

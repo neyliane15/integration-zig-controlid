@@ -6,6 +6,7 @@ import type { Prioridade, Recorrencia, StatusTarefa, Tarefa, TarefaItem, TarefaR
 import { chamarRpc, exigir, supabase } from '@/lib/supabase'
 import { chaves, invalidarTarefas } from '@/lib/consultas'
 import { useEmpresaAtual } from '@/lib/sessao'
+import { somarDias } from '@/lib/formato'
 
 export type TarefaComItens = Tarefa & { tarefa_itens: TarefaItem[] }
 export type RotinaComItens = TarefaRotina & { tarefas_rotina_itens: TarefaRotinaItem[] }
@@ -34,6 +35,32 @@ export function useTarefas(data: string, hoje: string) {
       for (const t of lista) t.tarefa_itens.sort((a, b) => a.ordem - b.ordem)
       return lista
     },
+  })
+}
+
+export type TarefaPendente = Pick<Tarefa, 'id' | 'titulo' | 'data' | 'status' | 'prioridade' | 'horario_limite'>
+
+/**
+ * Tarefas abertas fora do dia da tela: atrasadas (até 31 dias para trás, como o painel conta) e próximas (até 90 dias).
+ * Rotinas futuras só existem no dia (são geradas nele); as próximas são as tarefas avulsas já marcadas.
+ */
+export function useTarefasPendentes(hoje: string) {
+  const { empresaId } = useEmpresaAtual()
+  return useQuery({
+    queryKey: [...chaves.tarefas(empresaId, hoje), 'pendentes'],
+    enabled: !!empresaId && !!hoje,
+    queryFn: async () =>
+      (exigir(
+        await supabase
+          .from('tarefas')
+          .select('id, titulo, data, status, prioridade, horario_limite')
+          .eq('empresa_id', empresaId as string)
+          .in('status', ['pendente', 'em_andamento'])
+          .gte('data', somarDias(hoje, -31))
+          .lte('data', somarDias(hoje, 90))
+          .order('data')
+          .order('titulo'),
+      ) ?? []) as TarefaPendente[],
   })
 }
 

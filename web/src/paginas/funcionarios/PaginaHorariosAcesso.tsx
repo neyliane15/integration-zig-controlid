@@ -71,7 +71,7 @@ export function PaginaHorariosAcesso() {
             Horários <span className="titulo-italico">de acesso</span>
           </>
         }
-        subtitulo="Quando cada funcionário pode passar pelos equipamentos de acesso (iDFace, iDFlex, iDAccess). Funcionário sem horário vinculado segue a regra padrão do equipamento."
+        explicacao="Quando cada funcionário pode passar pelos equipamentos de acesso (iDFace, iDFlex, iDAccess). Funcionário sem horário vinculado segue a regra padrão do equipamento."
         acoes={
           operar && (
             <Botao icone={<Plus aria-hidden className="size-4" />} onClick={() => setEditando('novo')}>

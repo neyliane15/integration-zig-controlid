@@ -91,7 +91,7 @@ export function PaginaManutencao() {
             Manutenção <span className="titulo-italico">da casa</span>
           </>
         }
-        subtitulo="O que precisa ser feito, onde, quanto deve custar e quanto já foi gasto em notas fiscais."
+        explicacao="O que precisa ser feito, onde, quanto deve custar e quanto já foi gasto em notas fiscais."
         acoes={
           editar && (
             <Botao icone={<Plus aria-hidden className="size-4" />} onClick={() => setEditando('nova')}>

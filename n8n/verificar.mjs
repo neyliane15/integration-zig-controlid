@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url'
 
 const N8N = dirname(fileURLToPath(import.meta.url))
 const ATUALIZAR = process.argv.includes('--atualizar')
-const DONO_N2 = (rel) => rel.startsWith('zig/') || rel.startsWith('tagme/') || rel.startsWith('comum/') || rel.startsWith('rhid/')
+const DONO_N2 = (rel) => rel.startsWith('zig/') || rel.startsWith('tagme/') || rel.startsWith('comum/') || rel.startsWith('rhid/') || rel.startsWith('google/')
 
 const T = {
   subfluxo: 'n8n-nodes-base.executeWorkflowTrigger',
@@ -44,6 +44,7 @@ const ESPERADOS = {
   'comum/workflows/rotina-diaria.json': { nome: 'MDG · Rotina diária', gatilho: T.agenda, agenda: { field: 'cronExpression', expression: '30 5 * * *' } },
   'comum/workflows/exportar-fechamento.json': { nome: 'MDG · Exportar fechamento CSV', gatilho: T.subfluxo },
   'comum/workflows/erros.json': { nome: 'MDG · Tratador de erros', gatilho: T.erro },
+  'google/workflows/google-avaliacoes.json': { nome: 'MDG · Google · Avaliações', gatilho: T.agenda, agenda: { field: 'minutes', minutesInterval: 30 } },
 }
 
 /** Padrões de segredo. Valores dentro de expressões N8N (`={{ ... }}`) são permitidos. */

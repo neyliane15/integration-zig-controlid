@@ -65,7 +65,7 @@ export function PaginaEscala() {
             Escala <span className="titulo-italico">5x2 do mês</span>
           </>
         }
-        subtitulo="Mexa na escala do mês como numa planilha: o que mudar aparece na hora no Dia, na Semana, nos setores, no ponto e na comissão."
+        explicacao="Mexa na escala do mês como numa planilha: o que mudar aparece na hora no Dia, na Semana, nos setores, no ponto e na comissão."
       />
       {semana.isLoading ? (
         <Carregando texto="Carregando a escala…" />

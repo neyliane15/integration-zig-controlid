@@ -64,7 +64,7 @@ export function PaginaComissoes() {
             Comissões <span className="titulo-italico">da equipe</span>
           </>
         }
-        subtitulo="Serviço (10%) da Zig menos a retenção, rateado dia a dia pelos pontos de quem trabalhou — funcionários e extras."
+        explicacao="Serviço (10%) da Zig menos a retenção, rateado dia a dia pelos pontos de quem trabalhou — funcionários e extras."
         acoes={
           <Botao icone={<Plus aria-hidden className="size-4" />} onClick={() => setNovo(true)}>
             Novo fechamento

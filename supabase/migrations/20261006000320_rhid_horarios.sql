@@ -45,7 +45,7 @@ alter table public.sync_execucoes add constraint sync_execucoes_tipo_check
   check (tipo in ('zig_lojas', 'zig_faturamento', 'zig_vendas', 'zig_compradores',
                   'zig_importar', 'controlid_usuarios', 'controlid_batidas', 'controlid_exportar_usuarios',
                   'apurar_ponto', 'tarefas_gerar', 'exportar_fechamento', 'tagme_importar',
-                  'rhid_pessoas', 'rhid_batidas', 'rhid_horarios'));
+                  'rhid_pessoas', 'rhid_batidas', 'rhid_horarios', 'google_avaliacoes'));
 
 -- Usado por ponto_calcular_dia (…0200). Sem linha → nulls (vale a jornada/escala).
 -- (a assinatura ganhou as tolerâncias: recria; ponto_calcular_dia só a chama em tempo de execução)

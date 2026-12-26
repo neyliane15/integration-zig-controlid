@@ -7,6 +7,7 @@ import {
   forwardRef,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -18,7 +19,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
-import { AlertTriangle, Check, ChevronDown, ChevronRight, Inbox, RotateCcw, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronDown, ChevronRight, Inbox, Info, RotateCcw, X } from 'lucide-react'
 import { centavosParaTexto, hojeISO, somarDias, textoParaCentavos } from '@/lib/formato'
 import { mensagemDeErro } from '@/lib/supabase'
 
@@ -389,12 +390,79 @@ export function FiltroPeriodo({
 }
 
 // ---------------------------------------------------------------- estrutura
+// ------------------------------------------------------------------- Dica (i)
+/**
+ * Explicação discreta: um (i) com uma bolinha em cima; o texto aparece ao passar o mouse, focar ou tocar
+ * (tocar de novo, Esc ou tocar fora fecha).
+ */
+export function Dica({ children, rotulo = 'Explicação', className }: { children: ReactNode; rotulo?: string; className?: string }) {
+  const [aberta, setAberta] = useState(false)
+  const [mouse, setMouse] = useState(false)
+  const ref = useRef<HTMLSpanElement>(null)
+  const id = useId()
+  useEffect(() => {
+    if (!aberta) return
+    const fora = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setAberta(false)
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setAberta(false)
+    document.addEventListener('pointerdown', fora)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('pointerdown', fora)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [aberta])
+  const visivel = aberta || mouse
+  const balao = useRef<HTMLSpanElement>(null)
+  const [desvio, setDesvio] = useState(0)
+  // mantém o balão dentro da tela (perto da borda, no celular, ele sairia pela lateral)
+  useLayoutEffect(() => {
+    if (!visivel || !balao.current) return setDesvio(0)
+    const r = balao.current.getBoundingClientRect()
+    const margem = 8
+    const largura = window.innerWidth || document.documentElement.clientWidth
+    const centro = r.left - desvio
+    const dir = centro + r.width - (largura - margem)
+    setDesvio(dir > 0 ? -dir : centro < margem ? margem - centro : 0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visivel])
+  return (
+    <span ref={ref} className={clsx('relative inline-flex align-middle', className)} onMouseEnter={() => setMouse(true)} onMouseLeave={() => setMouse(false)}>
+      <button
+        type="button"
+        aria-label={rotulo}
+        aria-expanded={visivel}
+        aria-describedby={visivel ? id : undefined}
+        onClick={() => setAberta((a) => !a)}
+        onBlur={() => setAberta(false)}
+        className={clsx('relative grid size-6 place-items-center rounded-full text-lavanda transition-colors hover:text-creme', FOCO)}
+      >
+        <Info aria-hidden className="size-[18px]" strokeWidth={1.75} />
+        <span aria-hidden className="absolute -top-px right-0 size-[7px] rounded-full bg-folga" />
+      </button>
+      {visivel && (
+        <span
+          ref={balao}
+          id={id}
+          role="tooltip"
+          style={{ marginLeft: desvio }}
+          className="absolute top-full left-1/2 z-40 mt-1.5 w-max max-w-[min(18rem,80vw)] -translate-x-1/2 rounded-entrada border border-borda bg-cartao px-3 py-2 text-left font-sans text-[13px] leading-snug font-normal tracking-normal text-creme normal-case shadow-cartao"
+        >
+          {children}
+        </span>
+      )}
+    </span>
+  )
+}
+
 export function Cartao({
   titulo,
   sobrancelha,
   acoes,
   className,
   semPreenchimento,
+  dica,
   children,
 }: {
   titulo?: ReactNode
@@ -402,6 +470,8 @@ export function Cartao({
   acoes?: ReactNode
   className?: string
   semPreenchimento?: boolean
+  /** explicação do cartão, no (i) ao lado do título */
+  dica?: ReactNode
   children?: ReactNode
 }) {
   return (
@@ -410,7 +480,12 @@ export function Cartao({
         <header className={clsx('mb-4 flex flex-wrap items-start justify-between gap-3', semPreenchimento && 'px-5 pt-5 sm:px-6 sm:pt-6')}>
           <div className="min-w-0">
             {sobrancelha && <p className="sobrancelha mb-1.5">{sobrancelha}</p>}
-            {titulo && <h2 className="font-display text-xl leading-tight text-creme">{titulo}</h2>}
+            {titulo && (
+              <h2 className="flex items-center gap-1.5 font-display text-xl leading-tight text-creme">
+                {titulo}
+                {dica && <Dica>{dica}</Dica>}
+              </h2>
+            )}
           </div>
           {acoes && <div className="flex flex-wrap items-center gap-2">{acoes}</div>}
         </header>
@@ -424,18 +499,24 @@ export function CabecalhoPagina({
   sobrancelha,
   titulo,
   subtitulo,
+  explicacao,
   acoes,
 }: {
   sobrancelha?: string
   titulo: ReactNode
   subtitulo?: ReactNode
+  /** texto de explicação da página: fica no (i) ao lado do título */
+  explicacao?: ReactNode
   acoes?: ReactNode
 }) {
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-4 sm:mb-8">
       <div className="min-w-0">
         {sobrancelha && <p className="sobrancelha mb-2">{sobrancelha}</p>}
-        <h1 className="font-display text-[28px] leading-[1.1] text-creme sm:text-4xl">{titulo}</h1>
+        <h1 className="font-display text-[28px] leading-[1.1] text-creme sm:text-4xl">
+          {titulo}
+          {explicacao && <Dica className="ml-2 -translate-y-1">{explicacao}</Dica>}
+        </h1>
         {subtitulo && <p className="mt-2 text-[15px] text-lavanda">{subtitulo}</p>}
       </div>
       {acoes && <div className="flex flex-wrap gap-2">{acoes}</div>}

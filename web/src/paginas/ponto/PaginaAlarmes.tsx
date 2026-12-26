@@ -158,7 +158,7 @@ export function PaginaAlarmes() {
             Alarmes <span className="titulo-italico">de ponto</span>
           </>
         }
-        subtitulo="Batida faltando, batidas ímpares, dia escalado sem batida e atrasos. Inclua a batida que faltou no espelho ou justifique."
+        explicacao="Batida faltando, batidas ímpares, dia escalado sem batida e atrasos. Inclua a batida que faltou no espelho ou justifique."
         acoes={
           operar &&
           marcados.length > 0 && (
