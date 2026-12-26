@@ -242,7 +242,11 @@ test('comissão diária: o extra entra só no dia em que trabalhou; detalhe por 
   await semRolagemHorizontal(page)
 
   // participante extra com selo e 1 dia
-  const participantes = page.getByRole(test.info().project.name === 'celular' ? 'listitem' : 'row').filter({ hasText: nome })
+  const celular = test.info().project.name === 'celular'
+  // no celular a lista de dias lançados também mostra o extra: pega só o cartão do participante
+  const participantes = celular
+    ? page.getByRole('listitem').filter({ hasText: nome }).filter({ hasText: 'trabalhado' })
+    : page.getByRole('row').filter({ hasText: nome })
   await expect(participantes).toContainText('Extra')
   await expect(participantes).toContainText('1 dia(s)')
 

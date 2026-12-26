@@ -27,6 +27,7 @@ export const ORDEM_IMPORTACAO = [
   { arquivo: 'comum/workflows/sincronizar-agora.json', variavel: null, ativar: true },
   { arquivo: 'comum/workflows/agendador.json', variavel: null, ativar: true },
   { arquivo: 'comum/workflows/rotina-diaria.json', variavel: null, ativar: true },
+  { arquivo: 'google/workflows/google-avaliacoes.json', variavel: null, ativar: true },
 ]
 
 const base = (arq) => arq.split('/').pop()

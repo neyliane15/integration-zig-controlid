@@ -8,7 +8,7 @@
 create table if not exists public.integracoes (
   id                   uuid primary key default gen_random_uuid(),
   empresa_id           uuid not null references public.empresas (id) on delete cascade,
-  tipo                 text not null check (tipo in ('zig', 'controlid_acesso', 'controlid_rep', 'tagme', 'rhid')),
+  tipo                 text not null check (tipo in ('zig', 'controlid_acesso', 'controlid_rep', 'tagme', 'rhid', 'google')),
   nome                 text not null check (btrim(nome) <> ''),
   ativa                boolean not null default true,
   parametros           jsonb not null default '{}'::jsonb,
@@ -27,7 +27,7 @@ comment on table public.integracoes is '[api:crud] Integrações (Zig, Control i
 -- (adendo extras/ocorrências/reservas) bancos já instalados: check do tipo com 'tagme'.
 alter table public.integracoes drop constraint if exists integracoes_tipo_check;
 alter table public.integracoes add constraint integracoes_tipo_check
-  check (tipo in ('zig', 'controlid_acesso', 'controlid_rep', 'tagme', 'rhid'));
+  check (tipo in ('zig', 'controlid_acesso', 'controlid_rep', 'tagme', 'rhid', 'google'));
 
 create table if not exists public.integracoes_segredos (
   integracao_id  uuid primary key references public.integracoes (id) on delete cascade,
@@ -100,7 +100,7 @@ create table if not exists public.sync_execucoes (
   tipo                 text not null check (tipo in ('zig_lojas', 'zig_faturamento', 'zig_vendas', 'zig_compradores',
                          'zig_importar', 'controlid_usuarios', 'controlid_batidas', 'controlid_exportar_usuarios',
                          'apurar_ponto', 'tarefas_gerar', 'exportar_fechamento', 'tagme_importar',
-                         'rhid_pessoas', 'rhid_batidas', 'rhid_horarios')),
+                         'rhid_pessoas', 'rhid_batidas', 'rhid_horarios', 'google_avaliacoes')),
   gatilho              text not null check (gatilho in ('agendado', 'manual', 'webhook')),
   workflow             text not null,
   n8n_execution_id     text,
@@ -125,7 +125,7 @@ alter table public.sync_execucoes add constraint sync_execucoes_tipo_check
   check (tipo in ('zig_lojas', 'zig_faturamento', 'zig_vendas', 'zig_compradores',
                   'zig_importar', 'controlid_usuarios', 'controlid_batidas', 'controlid_exportar_usuarios',
                   'apurar_ponto', 'tarefas_gerar', 'exportar_fechamento', 'tagme_importar',
-                  'rhid_pessoas', 'rhid_batidas', 'rhid_horarios'));
+                  'rhid_pessoas', 'rhid_batidas', 'rhid_horarios', 'google_avaliacoes'));
 
 -- ====================================================================================== gatilhos
 -- Parâmetros padrão por tipo (§11.1); as chaves informadas prevalecem.
@@ -141,6 +141,8 @@ as $$
     when 'tagme' then '{"url_base": "", "restaurante_id": "", "dias_retroativos": 1, "dias_a_frente": 7}'::jsonb
     -- RHiD (nuvem da Control iD, adendo docs/CONTRATO-ADENDO-rhid.md): equipamentos [] = todos os REPs do cliente (+ REP-P)
     when 'rhid' then '{"equipamentos": [], "incluir_rep_p": true, "dias_retroativos": 7, "importar_pessoas": true}'::jsonb
+    -- Google (avaliações da loja no Google Maps, …0390): place_id achado pela busca (nome + cidade) na 1ª leitura
+    when 'google' then '{"busca": "", "place_id": ""}'::jsonb
     else '{}'::jsonb
   end
 $$;
@@ -354,6 +356,7 @@ as $$
     when 'controlid_rep' then array['url', 'login', 'senha']
     when 'tagme' then array['token', 'cliente_id', 'cliente_segredo']
     when 'rhid' then array['email', 'senha', 'dominio']
+    when 'google' then array['chave']
     else array[]::text[]
   end
 $$;
@@ -560,7 +563,7 @@ declare
   v_id text; v_reg text; v_nome text; v_cpf text; v_pis text;
   v_vistos text[] := array[]::text[];
   v_lidos int := 0; v_ignorados int := 0; v_inseridos int := 0; v_atualizados int := 0;
-  v_removidos int := 0; v_vinculados int := 0; v_sem_vinculo int := 0;
+  v_removidos int := 0; v_vinculados int := 0; v_sem_vinculo int := 0; v_cadastrados int := 0;
   v_erros jsonb := '[]'::jsonb;
   v_inserido boolean;
   r record;
@@ -666,13 +669,16 @@ begin
     end if;
   end loop;
 
+  -- quem continua sem funcionário e é novo (ou bate ponto) vira funcionário: ponto, escala e comissão (…0380)
+  v_cadastrados := public.funcionarios_cadastrar_do_relogio(v.id);
+
   select count(*) into v_sem_vinculo from public.controlid_usuarios
    where integracao_id = v.id and funcionario_id is null and not removido_no_equipamento;
 
   return jsonb_build_object(
     'lidos', v_lidos, 'gravados', v_inseridos + v_atualizados, 'ignorados', v_ignorados,
     'inseridos', v_inseridos, 'atualizados', v_atualizados, 'removidos', v_removidos,
-    'vinculados_automaticamente', v_vinculados, 'sem_vinculo', v_sem_vinculo
+    'vinculados_automaticamente', v_vinculados, 'cadastrados_automaticamente', v_cadastrados, 'sem_vinculo', v_sem_vinculo
   ) || case when jsonb_array_length(v_erros) > 0 then jsonb_build_object('erros', v_erros) else '{}'::jsonb end;
 end $$;
 comment on function public.ingestao_controlid_usuarios(uuid, jsonb) is
@@ -689,7 +695,8 @@ as $$
     join public.empresas e on e.id = i.empresa_id
    where i.ativa and e.ativa
      and coalesce(i.parametros ->> 'fonte', '') <> 'arquivo'   -- relógio por arquivo (RHiD/AFD): sem N8N
-     and (p_tipo is null or i.tipo = p_tipo)
+     -- Google tem workflow próprio (MDG · Google · Avaliações), fora do agendador geral
+     and (p_tipo is null and i.tipo <> 'google' or i.tipo = p_tipo)
      and (not coalesce(p_somente_vencidas, false)
           or i.ultima_execucao_em is null
           or public.agora() - i.ultima_execucao_em >= make_interval(mins => i.intervalo_minutos))

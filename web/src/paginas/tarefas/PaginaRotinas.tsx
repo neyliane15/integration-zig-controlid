@@ -31,7 +31,7 @@ export function PaginaRotinas() {
             Rotinas <span className="titulo-italico">e checklists</span>
           </>
         }
-        subtitulo="Cada rotina vira uma tarefa no dia certo (diária, em dias da semana ou num dia do mês), com o checklist pronto."
+        explicacao="Cada rotina vira uma tarefa no dia certo (diária, em dias da semana ou num dia do mês), com o checklist pronto."
         acoes={
           <Botao icone={<Plus aria-hidden className="size-4" />} onClick={() => setEditar('nova')}>
             Nova rotina

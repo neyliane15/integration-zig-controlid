@@ -61,3 +61,13 @@ export function useMudarStatusTarefa() {
     onSettled: () => invalidarTarefas(qc),
   })
 }
+
+/** Avaliações do Google (nota, total e as últimas); null quando a empresa não tem a integração Google. */
+export function useAvaliacoesGoogle(empresaId: string | null) {
+  return useQuery({
+    queryKey: [...chaves.painel(empresaId), 'google'],
+    queryFn: () => chamarRpc('avaliacoes_google_resumo', { p_empresa: empresaId, p_limite: 5 }),
+    enabled: empresaId != null,
+    staleTime: 10 * 60_000,
+  })
+}

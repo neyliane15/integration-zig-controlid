@@ -7,13 +7,14 @@ import { AreaTexto, Botao, CabecalhoPagina, Caixa, Campo, Entrada, EntradaData, 
 import { useAvisos } from '@/componentes/avisos'
 import { BotaoLink } from '@/componentes/dominio/BotaoLink'
 import { useContextoEmpresa } from '@/consultas/funcionarios'
-import { useAdicionarItemTarefa, useExcluirTarefa, useMarcarItem, useRemoverItemTarefa, useMudarStatusTarefa, useSalvarTarefa, useTarefas, type TarefaComItens } from '@/consultas/tarefas'
+import { useAdicionarItemTarefa, useExcluirTarefa, useMarcarItem, useRemoverItemTarefa, useMudarStatusTarefa, useSalvarTarefa, useTarefas, useTarefasPendentes, type TarefaComItens } from '@/consultas/tarefas'
 import { usePerfil } from '@/lib/sessao'
 import { podeOperar } from '@/lib/permissoes'
 import { formatarData, somarDias } from '@/lib/formato'
 import { rotuloDiaSemana, rotuloPrioridade, rotuloStatusTarefa } from '@/lib/rotulos'
 import { dataValida } from '@/lib/ponto'
 import { estaAtrasada, horaLocal, linhasChecklist, ordenarTarefas, progressoItens, proximoStatus, resumirTarefas } from '@/lib/tarefas'
+import { BlocoPendencias, separarPendentes } from './Pendencias'
 import { SeletorResponsavel, SeloPrioridade, useNomeResponsavel, type Responsavel } from './comum'
 
 type Filtro = 'abertas' | 'todas' | 'minhas' | 'concluidas'
@@ -34,6 +35,8 @@ export function PaginaTarefas() {
   const agora = horaLocal(fuso)
 
   const tarefas = useTarefas(data, hoje)
+  const pendentes = useTarefasPendentes(hoje)
+  const fora = useMemo(() => separarPendentes(pendentes.data ?? [], hoje, agora, data), [pendentes.data, hoje, agora, data])
   const tarefaEditada = (tarefas.data ?? []).find((t) => t.id === editar)
   const nomeResponsavel = useNomeResponsavel()
 
@@ -113,6 +116,8 @@ export function PaginaTarefas() {
           <div className="h-full rounded-pilula bg-ouro transition-all" style={{ width: `${resumo.percentual}%` }} />
         </div>
       </div>
+
+      <BlocoPendencias atrasadas={fora.atrasadas} proximas={fora.proximas} abrirAtrasadas={params.get('ver') === 'atrasadas'} />
 
       <div role="tablist" aria-label="Filtrar tarefas" className="mb-4 flex flex-wrap gap-1.5">
         {(['abertas', 'minhas', 'concluidas', 'todas'] as Filtro[]).map((f) => (

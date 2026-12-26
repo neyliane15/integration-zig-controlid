@@ -259,6 +259,7 @@ export const CHAVES_SEGREDO: Record<TipoIntegracao, { chave: ChaveSegredo; rotul
     { chave: 'senha', rotulo: 'Senha', dica: 'Senha desse usuário no RHiD.', tipo: 'password' },
     { chave: 'dominio', rotulo: 'Domínio (opcional)', dica: 'Só em contas RHiD com mais de um domínio.', tipo: 'text' },
   ],
+  google: [{ chave: 'chave', rotulo: 'Chave da API do Google', dica: 'Começa com "AIza". Criada no Google Cloud com a Places API (New) ativada (veja o passo a passo acima).', tipo: 'password' }],
 }
 
 /** Parâmetros padrão por tipo (§11.1 + adendo A.1). */
@@ -266,6 +267,7 @@ export function parametrosPadrao(tipo: TipoIntegracao): ParametrosIntegracao {
   if (tipo === 'zig') return { rede: '', dias_retroativos: 2 }
   if (tipo === 'tagme') return { url_base: '', restaurante_id: '', dias_retroativos: 1, dias_a_frente: 7 }
   if (tipo === 'rhid') return { equipamentos: [], incluir_rep_p: true, dias_retroativos: 7, importar_pessoas: true }
+  if (tipo === 'google') return { busca: '', place_id: '' }
   if (tipo === 'controlid_acesso')
     return {
       modelo: 'iDFace',
@@ -288,5 +290,6 @@ export const MODELOS_REP = ['iDClass', 'iDClass Bio'] as const
 export function nomePadrao(tipo: TipoIntegracao): string {
   if (tipo === 'tagme') return 'Tagme'
   if (tipo === 'rhid') return 'Relógio de ponto (RHiD)'
+  if (tipo === 'google') return 'Avaliações do Google'
   return tipo === 'zig' ? 'Zig' : tipo === 'controlid_acesso' ? 'Controle de acesso' : 'Relógio de ponto'
 }

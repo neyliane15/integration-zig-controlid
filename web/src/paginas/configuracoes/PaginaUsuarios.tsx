@@ -14,7 +14,7 @@ export function PaginaUsuarios() {
             Usuá<span className="titulo-italico">rios</span>
           </>
         }
-        subtitulo={`Quem acessa ${empresa?.nome ?? 'a empresa'} e o que cada um pode fazer.`}
+        explicacao={`Quem acessa ${empresa?.nome ?? 'a empresa'} e o que cada um pode fazer.`}
       />
       {empresaId ? <UsuariosDaEmpresa empresaId={empresaId} /> : <Carregando />}
     </div>

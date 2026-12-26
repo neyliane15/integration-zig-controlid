@@ -4,7 +4,8 @@
  * manutenção (gasto × preço médio por localização). G A M.
  */
 import { useMemo, useState, type ReactNode } from 'react'
-import { AlarmClock, CalendarOff, Coins, Hourglass, Receipt, TrendingUp, Wrench } from 'lucide-react'
+import { AlarmClock, ArrowDownRight, ArrowRight, ArrowUpRight, CalendarOff, Coins, GitCompareArrows, Hourglass, Receipt, TrendingUp, Wrench } from 'lucide-react'
+import clsx from 'clsx'
 import { CabecalhoPagina, Carregando, Cartao, ErroCarga, FiltroPeriodo, Indicador } from '@/componentes/ui'
 import { GraficoColunas, GraficoRanking } from '@/componentes/graficos'
 import { useContextoEmpresa } from '@/consultas/funcionarios'
@@ -13,7 +14,7 @@ import { useConsultaEscalaPeriodo, useConsultaPonto } from '@/consultas/consulta
 import { useBancoHorasResumo } from '@/consultas/bancoHoras'
 import { useFechamentos } from '@/consultas/comissoes'
 import { resumoPorLocalizacao, useManutencoes } from '@/consultas/manutencoes'
-import { formatarCentavos, formatarData, formatarMinutos } from '@/lib/formato'
+import { formatarCentavos, formatarData, formatarDataCurta, formatarMinutos, somarDias } from '@/lib/formato'
 
 const TOPO = 8
 
@@ -33,6 +34,46 @@ function reaisCurto(centavos: number): string {
   if (r >= 1_000_000) return `R$ ${(r / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mi`
   if (r >= 1000) return `R$ ${(r / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil`
   return `R$ ${Math.round(r)}`
+}
+
+/** dias entre duas datas ISO, contando as duas pontas */
+function diasEntre(inicio: string, fim: string): number {
+  return Math.round((Date.parse(`${fim}T12:00:00Z`) - Date.parse(`${inicio}T12:00:00Z`)) / 86_400_000) + 1
+}
+
+/** Período anterior com o mesmo número de dias, terminando na véspera do início. */
+export function periodoAnterior(inicio: string, fim: string): { inicio: string; fim: string } {
+  const n = diasEntre(inicio, fim)
+  return { inicio: somarDias(inicio, -n), fim: somarDias(inicio, -1) }
+}
+
+/** variação em % (null quando não dá para comparar: anterior zerado) */
+export function variacao(atual: number, anterior: number): number | null {
+  if (!anterior) return null
+  return ((atual - anterior) / Math.abs(anterior)) * 100
+}
+
+/** ▲/▼ com a %; "melhor" diz se subir é bom (faturamento) ou ruim (atrasos), e escolhe a cor. */
+function Variacao({ atual, anterior, subirEBom = true }: { atual: number; anterior: number; subirEBom?: boolean }) {
+  const v = variacao(atual, anterior)
+  if (v == null) return <span className="mr-1 text-lavanda">{atual === 0 ? 'igual' : 'novo'}</span>
+  const r = Math.round(v)
+  if (r === 0)
+    return (
+      <span className="mr-1 inline-flex items-center gap-0.5 text-lavanda">
+        <ArrowRight aria-hidden className="size-3.5" />
+        igual
+      </span>
+    )
+  const bom = r > 0 === subirEBom
+  const Icone = r > 0 ? ArrowUpRight : ArrowDownRight
+  return (
+    <span className={clsx('numero mr-1 inline-flex items-center gap-0.5 font-semibold', bom ? 'text-sucesso' : 'text-perigo')}>
+      <Icone aria-hidden className="size-3.5" />
+      {r > 0 ? '+' : ''}
+      {r.toLocaleString('pt-BR')}%<span className="sr-only">{bom ? ' (melhor)' : ' (pior)'}</span>
+    </span>
+  )
 }
 
 function Secao({ titulo, icone, children }: { titulo: string; icone: ReactNode; children: ReactNode }) {
@@ -60,7 +101,10 @@ export function PaginaDesempenho() {
   const [inicio, setInicio] = useState(() => primeiroDoMes(hoje))
   const [fim, setFim] = useState(hoje)
 
+  const ant = periodoAnterior(inicio, fim)
   const vendas = useFaturamentoPorDia(inicio, fim, null)
+  const vendasAnt = useFaturamentoPorDia(ant.inicio, ant.fim, null)
+  const pontoAnt = useConsultaPonto(ant.inicio, ant.fim)
   const garcons = useVendasPorGarcom(inicio, fim, null)
   const ponto = useConsultaPonto(inicio, fim)
   const inicioEscala = limitar93(inicio, fim)
@@ -81,6 +125,23 @@ export function PaginaDesempenho() {
     }
   }, [vendas.data])
 
+  const va = useMemo(() => {
+    const dias = vendasAnt.data ?? []
+    const total = dias.reduce((s, d) => s + d.valor, 0)
+    const comVenda = dias.filter((d) => d.valor > 0).length
+    return { total, comVenda, media: comVenda ? Math.round(total / comVenda) : 0, valores: dias.map((d) => d.valor), datas: dias.map((d) => d.data) }
+  }, [vendasAnt.data])
+
+  const pa = useMemo(() => {
+    const l = pontoAnt.data ?? []
+    return {
+      atraso: l.reduce((s, x) => s + x.minutos_atraso, 0),
+      atrasos: l.reduce((s, x) => s + x.atrasos, 0),
+      faltas: l.reduce((s, x) => s + x.faltas, 0),
+      horas: l.reduce((s, x) => s + x.trabalhado_minutos, 0),
+    }
+  }, [pontoAnt.data])
+
   const p = useMemo(() => {
     const l = ponto.data ?? []
     return {
@@ -89,6 +150,8 @@ export function PaginaDesempenho() {
       horas: [...l].filter((x) => x.trabalhado_minutos > 0).sort((a, b) => b.trabalhado_minutos - a.trabalhado_minutos).slice(0, TOPO),
       totalAtraso: l.reduce((s, x) => s + x.minutos_atraso, 0),
       totalFaltas: l.reduce((s, x) => s + x.faltas, 0),
+      totalAtrasos: l.reduce((s, x) => s + x.atrasos, 0),
+      totalHoras: l.reduce((s, x) => s + x.trabalhado_minutos, 0),
     }
   }, [ponto.data])
 
@@ -128,6 +191,17 @@ export function PaginaDesempenho() {
   }, [manutencoes.data])
 
   const periodo = inicio === fim ? formatarData(inicio) : `${formatarData(inicio)} a ${formatarData(fim)}`
+  const periodoAnt = ant.inicio === ant.fim ? formatarDataCurta(ant.inicio) : `${formatarDataCurta(ant.inicio)} a ${formatarDataCurta(ant.fim)}`
+  const comVenda = (vendas.data ?? []).filter((d) => d.valor > 0).length
+  const linhasComparativo: { rotulo: string; atual: number; anterior: number; formatar(n: number): string; subirEBom?: boolean }[] = [
+    { rotulo: 'Faturamento', atual: v.total, anterior: va.total, formatar: formatarCentavos },
+    { rotulo: 'Média por dia com venda', atual: v.media, anterior: va.media, formatar: formatarCentavos },
+    { rotulo: 'Dias com venda', atual: comVenda, anterior: va.comVenda, formatar: String },
+    { rotulo: 'Horas trabalhadas', atual: p.totalHoras, anterior: pa.horas, formatar: (m) => formatarMinutos(m) },
+    { rotulo: 'Atrasos', atual: p.totalAtrasos, anterior: pa.atrasos, formatar: String, subirEBom: false },
+    { rotulo: 'Minutos de atraso', atual: p.totalAtraso, anterior: pa.atraso, formatar: (m) => formatarMinutos(m), subirEBom: false },
+    { rotulo: 'Faltas', atual: p.totalFaltas, anterior: pa.faltas, formatar: String, subirEBom: false },
+  ]
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-8">
@@ -138,7 +212,8 @@ export function PaginaDesempenho() {
             Desempenho <span className="titulo-italico">da casa</span>
           </>
         }
-        subtitulo={`${empresa?.nome ?? 'Loja'} · ${periodo}. Banco de horas e comissão mostram a situação atual.`}
+        subtitulo={`${empresa?.nome ?? 'Loja'} · ${periodo}`}
+        explicacao="Cada número é comparado com o período anterior de mesmo tamanho. Banco de horas e comissão mostram a situação atual."
       />
       <FiltroPeriodo
         hoje={hoje}
@@ -150,17 +225,54 @@ export function PaginaDesempenho() {
         }}
       />
 
+      <Secao titulo="Comparativo" icone={<GitCompareArrows className="size-4" />}>
+        <Cartao titulo={`${periodo} × período anterior (${periodoAnt})`}>
+          <Bloco q={{ isLoading: vendas.isLoading || vendasAnt.isLoading || ponto.isLoading || pontoAnt.isLoading, error: vendas.error ?? vendasAnt.error ?? ponto.error ?? pontoAnt.error, refetch: () => { void vendasAnt.refetch(); void pontoAnt.refetch() } }}>
+            <div className="-mx-1 overflow-x-auto">
+              <table className="w-full min-w-[420px] text-sm">
+                <thead>
+                  <tr className="text-left text-[11px] font-bold tracking-[0.12em] text-lavanda uppercase">
+                    <th className="px-1 pb-2 font-bold">Número</th>
+                    <th className="px-1 pb-2 text-right font-bold">Este período</th>
+                    <th className="px-1 pb-2 text-right font-bold">Anterior</th>
+                    <th className="px-1 pb-2 text-right font-bold">Variação</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-borda">
+                  {linhasComparativo.map((l) => (
+                    <tr key={l.rotulo}>
+                      <td className="px-1 py-2 text-creme">{l.rotulo}</td>
+                      <td className="numero px-1 py-2 text-right text-creme">{l.formatar(l.atual)}</td>
+                      <td className="numero px-1 py-2 text-right text-lavanda">{l.formatar(l.anterior)}</td>
+                      <td className="px-1 py-2 text-right">
+                        <Variacao atual={l.atual} anterior={l.anterior} subirEBom={l.subirEBom} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Bloco>
+        </Cartao>
+      </Secao>
+
       <Secao titulo="Vendas" icone={<TrendingUp className="size-4" />}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Indicador rotulo="Faturamento" valor={formatarCentavos(v.total)} tom="sucesso" />
-          <Indicador rotulo="Média por dia com venda" valor={formatarCentavos(v.media)} />
+          <Indicador rotulo="Faturamento" valor={formatarCentavos(v.total)} tom="sucesso" detalhe={<><Variacao atual={v.total} anterior={va.total} /> vs {periodoAnt}</>} />
+          <Indicador rotulo="Média por dia com venda" valor={formatarCentavos(v.media)} detalhe={<><Variacao atual={v.media} anterior={va.media} /> vs {periodoAnt}</>} />
           <Indicador rotulo="Melhor dia" valor={v.melhor ? formatarData(v.melhor.data) : '—'} detalhe={v.melhor ? formatarCentavos(v.melhor.valor) : undefined} />
         </div>
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <Cartao titulo="Faturamento por dia">
             <Bloco q={vendas}>
               {v.pontos.some((x) => x.valor > 0) ? (
-                <GraficoColunas pontos={v.pontos} formatar={formatarCentavos} formatarEixo={reaisCurto} rotuloA11y="Faturamento por dia no período" />
+                <GraficoColunas
+                  pontos={v.pontos}
+                  formatar={formatarCentavos}
+                  formatarEixo={reaisCurto}
+                  rotuloA11y="Faturamento por dia no período, com o período anterior em linha tracejada"
+                  comparar={va.valores.some((x) => x > 0) ? { valores: va.valores, rotulo: `Período anterior (${periodoAnt})`, rotuloAtual: 'Este período', titulos: va.datas.map((d) => formatarData(d)) } : undefined}
+                />
               ) : (
                 <p className="text-sm text-lavanda">Sem vendas da Zig no período.</p>
               )}
@@ -186,8 +298,8 @@ export function PaginaDesempenho() {
 
       <Secao titulo="Ponto" icone={<AlarmClock className="size-4" />}>
         <div className="grid grid-cols-2 gap-3">
-          <Indicador rotulo="Atrasos no período" valor={formatarMinutos(p.totalAtraso)} tom={p.totalAtraso ? 'alerta' : undefined} />
-          <Indicador rotulo="Faltas no período" valor={p.totalFaltas} tom={p.totalFaltas ? 'perigo' : undefined} />
+          <Indicador rotulo="Atrasos no período" valor={formatarMinutos(p.totalAtraso)} tom={p.totalAtraso ? 'alerta' : undefined} detalhe={<><Variacao atual={p.totalAtraso} anterior={pa.atraso} subirEBom={false} /> vs {periodoAnt}</>} />
+          <Indicador rotulo="Faltas no período" valor={p.totalFaltas} tom={p.totalFaltas ? 'perigo' : undefined} detalhe={<><Variacao atual={p.totalFaltas} anterior={pa.faltas} subirEBom={false} /> vs {periodoAnt}</>} />
         </div>
         <div className="grid gap-5 lg:grid-cols-3">
           <Cartao titulo="Quem mais atrasou">

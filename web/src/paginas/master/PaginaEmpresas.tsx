@@ -47,7 +47,7 @@ export function PaginaEmpresas() {
             Empre<span className="titulo-italico">sas</span>
           </>
         }
-        subtitulo="Todos os estabelecimentos que usam o Meu Dia de Gerente."
+        explicacao="Todos os estabelecimentos que usam o Meu Dia de Gerente."
         acoes={
           <Botao icone={<Plus aria-hidden />} onClick={() => setNova(true)}>
             Nova empresa

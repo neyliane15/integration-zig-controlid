@@ -22,6 +22,7 @@ const DESCRICAO_TIPO: Record<TipoIntegracao, string> = {
   controlid_rep: 'Marcações do relógio de ponto iDClass (AFD), com envio opcional do cadastro.',
   tagme: 'Reservas do dia no painel. A API da Tagme é só para parceiros; enquanto isso, importe o CSV ou lance à mão.',
   rhid: 'Recomendado quando o relógio está na nuvem RHiD: o N8N busca pessoas e marcações (AFD) pela API oficial, sem rede da loja.',
+  google: 'Nota da loja no Google e as últimas avaliações no painel (o N8N lê a cada 6 horas).',
 }
 
 export function PaginaIntegracoes() {
@@ -48,7 +49,7 @@ export function PaginaIntegracoes() {
             Integra<span className="titulo-italico">ções</span>
           </>
         }
-        subtitulo="Zig e Control iD conversando com a sua rotina. O N8N busca os dados no horário e quando você pede."
+        explicacao="Zig e Control iD conversando com a sua rotina. O N8N busca os dados no horário e quando você pede."
         acoes={
           <>
             {lista.some((i) => i.ativa && !ehRelogioPorArquivo(i)) && <BotaoSincronizar empresaId={empresaId} rotulo="Sincronizar tudo" tamanho="m" />}
@@ -112,7 +113,7 @@ export function PaginaIntegracoes() {
       >
         {novoTipo === 'escolher' ? (
           <ul className="flex flex-col gap-3">
-            {(['zig', 'rhid', 'controlid_acesso', 'controlid_rep', 'tagme'] as TipoIntegracao[]).map((t) => (
+            {(['zig', 'rhid', 'controlid_acesso', 'controlid_rep', 'tagme', 'google'] as TipoIntegracao[]).map((t) => (
               <li key={t}>
                 <button
                   type="button"
@@ -235,7 +236,7 @@ function CartaoIntegracao({ i, empresaId, executando }: { i: Integracao; empresa
         <Link to={`/integracoes/${i.id}`} className={clsx('inline-flex items-center gap-1 rounded text-sm font-semibold text-ouro hover:text-ouro-claro', FOCO)}>
           Detalhes <ChevronRight aria-hidden className="size-4" />
         </Link>
-        {i.ativa && !porArquivo && <BotaoSincronizar empresaId={empresaId} integracaoId={i.id} desabilitado={executando} />}
+        {i.ativa && !porArquivo && i.tipo !== 'google' && <BotaoSincronizar empresaId={empresaId} integracaoId={i.id} desabilitado={executando} />}
         {i.ativa && porArquivo && (
           <Link
             to={`/integracoes/${i.id}`}

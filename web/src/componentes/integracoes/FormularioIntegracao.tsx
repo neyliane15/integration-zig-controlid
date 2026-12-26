@@ -14,8 +14,7 @@ import type {
   ParametrosRhid,
   ParametrosTagme,
   ParametrosZig,
-  TipoIntegracao,
-} from '@/tipos/banco'
+  TipoIntegracao, ParametrosGoogle } from '@/tipos/banco'
 import {
   CHAVES_SEGREDO,
   MODELOS_ACESSO,
@@ -83,7 +82,7 @@ export function FormularioIntegracao({
   const base = parametrosPadrao(tipo)
   const [nome, setNome] = useState(integracao?.nome ?? nomePadrao(tipo))
   const [ativa, setAtiva] = useState(integracao?.ativa ?? true)
-  const [intervalo, setIntervalo] = useState(integracao?.intervalo_minutos ?? (tipo === 'controlid_acesso' ? 15 : 60)) // README §2: acesso a cada 15 min, demais 60
+  const [intervalo, setIntervalo] = useState(integracao?.intervalo_minutos ?? (tipo === 'controlid_acesso' ? 15 : tipo === 'google' ? 360 : 60)) // README §2: acesso a cada 15 min, demais 60
   const [parametros, setParametros] = useState<Record<string, unknown>>(() => {
     const atual = (integracao?.parametros ?? {}) as Record<string, unknown>
     const envioBase = (base as { envio?: ParametrosEnvioControlId }).envio
@@ -119,6 +118,8 @@ export function FormularioIntegracao({
   const ehControlId = tipo === 'controlid_acesso' || tipo === 'controlid_rep'
   const ehTagme = tipo === 'tagme'
   const ehRhid = tipo === 'rhid'
+  const ehGoogle = tipo === 'google'
+  const pg = parametros as ParametrosGoogle
   const pr = parametros as ParametrosRhid
   const ehAcesso = tipo === 'controlid_acesso'
   const ehFace = ehAcesso && /idface/i.test(p.modelo ?? '')
@@ -137,13 +138,15 @@ export function FormularioIntegracao({
     if (ehRhid && (pr.equipamentos ?? []).some((x) => !/^[0-9]{1,12}$/.test(String(x))))
       return setErro('Equipamentos: só ids numéricos do RHiD, separados por vírgula (ou deixe vazio).')
     if (tipo === 'zig' && !String(p.rede ?? '').trim()) return setErro('Informe o id da rede na Zig.')
+    if (ehGoogle && !String(pg.busca ?? '').trim() && !String(pg.place_id ?? '').trim())
+      return setErro('Informe o nome da loja e a cidade como aparecem no Google Maps.')
     if (ehTagme) {
       const frente = Number((parametros as ParametrosTagme).dias_a_frente ?? 7)
       if (!Number.isInteger(frente) || frente < 0 || frente > 62) return setErro('Dias à frente: de 0 a 62.')
       if (avancadoErro) return setErro(avancadoErro)
     }
     if (ehAcesso && (!Array.isArray(p.eventos_validos) || p.eventos_validos.length === 0)) return setErro('Informe ao menos um evento válido (ex.: 7).')
-    const finalParametros = { ...parametros, dias_retroativos: dias } as ParametrosIntegracao
+    const finalParametros = (ehGoogle ? { busca: String(pg.busca ?? '').trim(), place_id: String(pg.place_id ?? '').trim() } : { ...parametros, dias_retroativos: dias }) as ParametrosIntegracao
     try {
       const novoId = await salvar.mutateAsync({
         id: integracao?.id,
@@ -198,6 +201,25 @@ export function FormularioIntegracao({
         </div>
       )}
 
+      {ehGoogle && (
+        <div className="rounded-entrada border border-info/35 bg-info/5 px-4 py-3 text-sm leading-relaxed text-creme">
+          <p className="font-semibold">Avaliações do Google: precisa de uma chave da API do Google (uma vez só).</p>
+          <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-lavanda">
+            <li>
+              Entre em <span className="numero text-creme">console.cloud.google.com</span> com a conta da empresa e crie um projeto (ex.: “Meu Dia de
+              Gerente”). Ative o faturamento: o Google pede cartão, mas o uso aqui (4 leituras por dia) fica dentro da cota gratuita.
+            </li>
+            <li>
+              Em <strong className="text-creme">APIs e serviços → Biblioteca</strong>, ative a <strong className="text-creme">Places API (New)</strong>.
+            </li>
+            <li>
+              Em <strong className="text-creme">Credenciais → Criar credenciais → Chave de API</strong>, restrinja a chave à Places API (New) e cole-a
+              abaixo. Ela fica guardada em segredo, só o N8N lê.
+            </li>
+          </ol>
+        </div>
+      )}
+
       {porArquivo && (
         <div className="rounded-entrada border border-info/35 bg-info/5 px-4 py-3 text-sm leading-relaxed text-creme">
           <p className="font-semibold">Relógio por arquivo (RHiD): sem endereço, usuário nem senha.</p>
@@ -216,7 +238,7 @@ export function FormularioIntegracao({
           {!porArquivo && (
           <Campo rotulo="Frequência automática" htmlFor={`${id}-int`}>
             <Selecao id={`${id}-int`} value={intervalo} onChange={(e) => setIntervalo(Number(e.target.value))} disabled={ro}>
-              {INTERVALOS.map((m) => (
+              {(ehGoogle ? INTERVALOS.filter((m) => m >= 360) : INTERVALOS).map((m) => (
                 <option key={m} value={m}>
                   {rotuloIntervalo(m)}
                 </option>
@@ -309,7 +331,17 @@ export function FormularioIntegracao({
               />
             </Campo>
           )}
-          {!porArquivo && (
+          {ehGoogle && (
+            <>
+              <Campo rotulo="Nome da loja no Google Maps" htmlFor={`${id}-busca`} obrigatorio ajuda="Nome + bairro/cidade, como você buscaria no Maps. Ex.: Macaw Camboinhas Niterói.">
+                <Entrada id={`${id}-busca`} value={String(pg.busca ?? '')} onChange={(e) => definir('busca', e.target.value)} disabled={ro} />
+              </Campo>
+              <Campo rotulo="Place ID (opcional)" htmlFor={`${id}-place`} ajuda="Preenchido sozinho na 1ª leitura. Apague para buscar o lugar de novo.">
+                <Entrada id={`${id}-place`} className="numero" value={String(pg.place_id ?? '')} onChange={(e) => definir('place_id', e.target.value)} disabled={ro} />
+              </Campo>
+            </>
+          )}
+          {!porArquivo && !ehGoogle && (
           <Campo
             rotulo="Dias retroativos"
             htmlFor={`${id}-dias`}

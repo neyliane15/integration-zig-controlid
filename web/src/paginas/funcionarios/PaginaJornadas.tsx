@@ -104,7 +104,7 @@ export function PaginaJornadas() {
             Jornadas <span className="titulo-italico">de trabalho</span>
           </>
         }
-        subtitulo="Horários previstos por dia da semana. Dia sem horário = folga. Saída depois da meia-noite conta no mesmo dia de trabalho."
+        explicacao="Horários previstos por dia da semana. Dia sem horário = folga. Saída depois da meia-noite conta no mesmo dia de trabalho."
         acoes={
           operar && (
             <Botao icone={<Plus aria-hidden className="size-4" />} onClick={() => setEdicao(novaEdicao())}>

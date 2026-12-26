@@ -145,6 +145,7 @@ export const rotuloTipoIntegracao: Record<TipoIntegracao, string> = {
   controlid_rep: 'Control iD — relógio de ponto (REP)',
   tagme: 'Tagme — reservas',
   rhid: 'Relógio de ponto (RHiD)',
+  google: 'Google — avaliações',
 }
 
 export const rotuloStatusExecucao: Record<StatusExecucao, string> = {
@@ -212,6 +213,8 @@ export const rotuloTipoExecucao: Record<TipoExecucao, string> = {
   tagme_importar: 'Tagme · reservas',
   rhid_pessoas: 'RHiD · pessoas',
   rhid_batidas: 'RHiD · batidas',
+  rhid_horarios: 'RHiD · horários',
+  google_avaliacoes: 'Google · avaliações',
 }
 
 export const rotuloGatilhoExecucao: Record<GatilhoExecucao, string> = {

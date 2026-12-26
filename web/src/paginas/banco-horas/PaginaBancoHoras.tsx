@@ -123,7 +123,8 @@ export function PaginaBancoHoras() {
             Banco <span className="titulo-italico">de horas</span>
           </>
         }
-        subtitulo={`Saldo até ${formatarData(referencia)}: quem está no RHiD usa o Saldo Total do RHiD; os demais, as batidas e a jornada (dias encerrados). Lançamentos manuais somam nos dois casos.`}
+        subtitulo={`Saldo até ${formatarData(referencia)}`}
+        explicacao="Quem está no RHiD usa o Saldo Total do RHiD; os demais, as batidas e a jornada (dias encerrados). Lançamentos manuais somam nos dois casos."
         acoes={
           <>
             <Botao variante="secundario" icone={<Download aria-hidden className="size-4" />} onClick={exportar} disabled={!linhas.length}>
